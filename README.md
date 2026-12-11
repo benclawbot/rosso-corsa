@@ -1,2 +1,68 @@
-# rosso-corsa
-F40-inspired browser racing simulator with two original circuits, a cockpit camera, and synthesized twin-turbo V8 audio.
+[![Rosso Corsa — F40 time attack](docs/banner.webp)](https://rosso-corsa.benclawbot.chatgpt.site/)
+
+# Rosso Corsa
+
+**[Play in your browser](https://rosso-corsa.benclawbot.chatgpt.site/)** · Single-player time attack · Desktop and touch
+
+Take an F40-inspired, twin-turbo V8 through two original circuits. Cross the line to start the clock, keep your lap clean, then chase the ghost of your best run.
+
+## Pick a circuit
+
+| Circuit | Length | What to expect |
+| --- | ---: | --- |
+| **Colli Rossi** · Tuscany | 3.60 km | A fast main straight, sweeping turns and a tightening double apex. Watch the grass on exit. |
+| **Lago Bianco** · Swiss Alps | 3.09 km | Lakeside sprints, tight hairpins and gravel runoff. Brake before turning in. |
+
+Both layouts are fictional. For a first run, try **Colli Rossi → Assisted → Automatic**. Assisted enables ABS and traction control. Sport keeps traction control but removes ABS. Unassisted switches off both.
+
+Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to the approach to the start line. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them.
+
+## Controls
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Steer | A / D or ← / → | Left / right buttons or Tilt |
+| Accelerate | W or ↑ | Gas |
+| Brake | S, ↓ or Space | Brake |
+| Reverse at low speed | Hold X | Use Recover if stuck |
+| Downshift / upshift in manual | Q / E | − / + |
+| Cycle chase, cockpit and bumper views | C | Camera |
+| Return to start | R | Recover |
+| Pause / resume | Esc | Pause / Resume |
+
+On a phone, rotate to landscape first. To steer by tilt, hold the device in your neutral driving position, tap **Tilt** and allow motion access if prompted. The first sensor reading sets the centre. Steering buttons still work if your browser blocks motion access.
+
+## Under the bodywork
+
+- **Vehicle:** An original 3D model built in JavaScript from hand-shaped body sections, with clearcoat paint and moving wheels. The Ferrari F40 was the visual reference.
+- **Handling:** A 120 Hz simulation loop drives a planar two-axle model with a five-speed gearbox, rear-wheel drive, boost lag, load transfer and combined braking and cornering grip. Surface changes affect traction and rolling resistance. Parameters are estimates, not manufacturer telemetry.
+- **Audio:** Web Audio synthesizes engine pulses, turbo spool, shift transients and tire noise as you drive. These are not recordings of a real F40.
+
+## Run locally
+
+From the repository root, serve the static files with Python 3:
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
+
+Open <http://127.0.0.1:8080/>. No build or dependency installation is needed. For deployment, serve the contents of `dist/` over HTTPS. Opening the HTML file directly can block module loading and audio worklets.
+
+Run the tests with a recent Node.js release (tested with Node 24):
+
+```sh
+npm test
+```
+
+The suite covers vehicle dynamics, sound synthesis, car geometry and simulated laps of both courses. It does not measure frame rates or verify device sensors.
+
+## Browser support
+
+Use a current browser with hardware acceleration and **WebGL 2** for the full Three.js scene and visible ghost. If the 3D renderer cannot start, **Compatibility graphics** uses a simpler Canvas 2D road and car view with the same driving simulation, but no visible ghost. Performance varies by device. Sound starts after interaction; tilt, fullscreen and vibration depend on browser support and permissions.
+
+## Credits
+
+- [Three.js](https://threejs.org/) is bundled under the [MIT license](dist/vendor/LICENSE-three.txt).
+- [Asphalt 01](https://polyhaven.com/a/asphalt_01) and [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) diffuse maps are from Poly Haven under [CC0](https://polyhaven.com/license). See [texture credits](dist/track-credits.txt).
+
+Rosso Corsa is an independent project, not affiliated with or endorsed by Ferrari.

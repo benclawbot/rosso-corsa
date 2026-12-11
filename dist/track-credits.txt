@@ -1,0 +1,5 @@
+Original course artwork, road markings, scenery geometry and circuit layouts.
+CC0 1.0 photographs from Poly Haven, downloaded as original 1K diffuse maps:
+track-asphalt.jpg — https://polyhaven.com/a/asphalt_01
+track-grass.jpg — https://polyhaven.com/a/rocky_terrain_02
+https://polyhaven.com/license
