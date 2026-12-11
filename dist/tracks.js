@@ -71,23 +71,76 @@ export function makeTrack(T,id,quality='high'){
    const g=new T.BufferGeometry()
    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-   g.setIndex(idx);g.computeVertexNormals();add(g,mat)
+   g.setIndex(idx);g.computeVertexNormals();add(g,mat);return g
  }
- ribbon(-6.55,6.55,0,0,paint(0xc4d2e0,{map:asphalt,bumpMap:asphalt,bumpScale:.016,roughness:.79}),4.4,3)
- const rub=canvas(512,512,c=>{
-   for(let i=0;i<512;i++){
-     const d=Math.abs(i-256)
-     c.fillStyle='rgba(4,6,9,'+((.09+.21*Math.exp(-(((d-36)/21)**2))+.1*Math.exp(-(((d-140)/55)**2)))*(.76+rand()*.45))+')'
-     c.fillRect(i,0,1,512)
+ // Keep the rubber on the line drivers actually use. Sample the bend at two
+ // distances for a late apex and a wider approach; bake once, not every frame.
+ const tarmac=paint(0xd0e0f6,{map:asphalt,roughness:.85,...(high?{bumpMap:asphalt,bumpScale:.007}:{})})
+ const patch=canvas(512,1024,c=>{
+   c.fillStyle='#fff';c.fillRect(0,0,512,1024)
+   for(let i=0;i<1350;i++){
+     c.fillStyle='rgba(6,7,10,'+(.012+rand()*.08)+')'
+     c.fillRect(rand()*512,rand()*1024,.45+rand()*1.8,rand()*145)
    }
-   for(let i=0;i<100;i++){c.fillStyle='rgba(10,12,15,.052)';c.fillRect(rand()*512,rand()*512,rand()*3,rand()*150)}
+   for(let i=0;i<11;i++){
+     const x=rand()*512,y=rand()*1024
+     c.beginPath();c.moveTo(x,y)
+     for(let k=1;k<19;k++)c.lineTo(x+k*1.8+rand()*2,y+Math.sin(k*.7)*3+rand()*4)
+     c.lineWidth=.45+rand();c.strokeStyle='#1c191642';c.stroke()
+   }
+   for(let i=0;i<3400;i++){
+     const edge=rand()**3*80
+     c.fillStyle='rgba(26,23,20,'+rand()*.65+')'
+     c.fillRect(rand()>.5?edge:512-edge,rand()*1024,.55+rand()*1.1,rand()*2)
+   }
  })
- ribbon(-6.5,6.5,.003,.003,new T.MeshBasicMaterial({map:rub,transparent:true,depthWrite:false}),24)
- const kerb=canvas(64,256,c=>{
-   c.fillStyle='#f4eee0';c.fillRect(0,0,64,256)
-   c.fillStyle=alpine?'#1579a1':'#cc2a1f';c.fillRect(0,0,64,128)
-   for(let i=0;i<256;i+=32){c.fillStyle='#20150240';c.fillRect(0,i,64,2);c.fillStyle='#ffffff51';c.fillRect(0,i+2,64,2)}
-   for(let i=0;i<500;i++){c.fillStyle='#33170435';c.fillRect(rand()*64,rand()*256,1,1)}
+ tarmac.customProgramCacheKey=()=> 'rosso-asphalt-v2'
+ tarmac.onBeforeCompile=shader=>{
+   shader.uniforms.rubberMap={value:patch}
+   shader.vertexShader='attribute vec2 lineInfo; varying vec2 vLineInfo;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLineInfo=lineInfo;')
+   shader.fragmentShader='uniform sampler2D rubberMap; varying vec2 vLineInfo;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+     #include <map_fragment>
+     float metres=(vMapUv.x-1.5)*4.36667;
+     float lane=abs(metres-vLineInfo.x);
+     float wear=1.-smoothstep(.08,.62,abs(lane-.81));
+     float rubber=(.16+.27*vLineInfo.y)*wear+.14*(1.-smoothstep(1.0,2.45,lane));
+     vec2 streakUV=vec2(vMapUv.x/3.,vMapUv.y*.156);
+     float marks=texture2D(rubberMap,streakUV).r;
+     vec3 grain=texture2D(map,vMapUv*vec2(3.7,3.73)).rgb;
+     float joint=1.-smoothstep(.012,.049,abs(abs(metres)-2.17));
+     diffuseColor.rgb=mix(diffuseColor.rgb,grain,.29)*(1.-rubber)*(1.-.23*joint)*marks;
+     diffuseColor.rgb*=1.+.15*smoothstep(4.25,6.5,abs(metres));
+   `).replace('#include <roughnessmap_fragment>',`
+     #include <roughnessmap_fragment>
+     roughnessFactor=clamp(roughnessFactor-.29*rubber+.06*(marks-.94),.52,.93);
+   `)
+ }
+ const surface=ribbon(-6.55,6.55,0,0,tarmac,4.4,3)
+ const lines=[]
+ for(let i=0;i<=N;i++){
+   const p=points[i%N]
+   const bend=(s,w)=>{const a=sample(s-w),b=sample(s+w);return a.nx*b.tx+a.nz*b.tz}
+   const apex=bend(p.s,19),approach=bend(p.s+54,24)
+   const lateral=3.8*Math.tanh(2.3*apex-1.3*approach)+.24*sin(p.s*.044)
+   const force=Math.min(1,Math.abs(apex)*1.55+Math.abs(approach)*.8)
+   lines.push(lateral,force,lateral,force)
+ }
+ surface.setAttribute('lineInfo',new T.Float32BufferAttribute(lines,2))
+ const kerb=canvas(128,512,c=>{
+   c.fillStyle='#e0dace';c.fillRect(0,0,128,512)
+   c.fillStyle=alpine?'#12688b':'#b92515';c.fillRect(0,0,128,256)
+   for(let i=0;i<512;i+=64){
+     c.fillStyle='#20150255';c.fillRect(0,i,128,4)
+     c.fillStyle='#fff9e67c';c.fillRect(0,i+4,128,3)
+     c.fillStyle='#20150228';c.fillRect(0,i+51,128,13)
+   }
+   for(let i=0;i<6000;i++){
+     c.fillStyle=rand()>.5?'#7669554a':'#f0eee02e'
+     c.fillRect(rand()*128,rand()*512,1+rand()*2,.4+rand()*3)
+   }
+   for(let i=0;i<70;i++){
+     c.fillStyle='#26212219';c.fillRect(rand()**2*62,rand()*512,rand()*6,13+rand()*85)
+   }
  })
  const wire=canvas(256,256,c=>{
    c.strokeStyle='#414546';c.lineWidth=1.6;c.beginPath()
@@ -147,19 +200,63 @@ export function makeTrack(T,id,quality='high'){
    col.push(a*(alpine?.97:1.4),a*(alpine?1.52:1.33),a*(alpine?1.5:1.1))
  }
  ground.setAttribute('color',new T.Float32BufferAttribute(col,3));ground.computeVertexNormals()
- add(ground,paint(0xffffff,{map:grass,vertexColors:true}))
- if(alpine)add(new T.PlaneGeometry(950,1950).rotateX(-pi/2).translate(-500,-1,0),paint(0x398999,{roughness:.23,metalness:.23}))
+ const meadow=photo('meadow'),stone=photo('stone')
+ const turf=paint(0xffffff,{map:meadow,vertexColors:true})
+ turf.customProgramCacheKey=()=> 'rosso-turf-v2'
+ turf.onBeforeCompile=shader=>{
+   shader.uniforms.lichen={value:grass}
+   shader.fragmentShader='uniform sampler2D lichen;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+     #include <map_fragment>
+     vec3 moss=texture2D(lichen,vMapUv*2.82).rgb;
+     float patchiness=texture2D(lichen,vMapUv*.19).g;
+     diffuseColor.rgb=mix(diffuseColor.rgb,moss,smoothstep(.02,.23,patchiness)*.68+.15);
+     diffuseColor.rgb*=vec3(.91,1.08,.95);
+   `)
+ }
+ add(ground,turf)
+ if(alpine){
+   const ripple=canvas(256,256,c=>{
+     c.fillStyle='#888';c.fillRect(0,0,256,256)
+     for(let i=0;i<2100;i++){
+       c.fillStyle=rand()>.52?'#ffffff49':'#00000040'
+       c.fillRect(rand()*256,rand()*256,rand()*21,rand()*1.4+.3)
+     }
+   })
+   ripple.repeat.set(24,44)
+   add(new T.PlaneGeometry(950,1950).rotateX(-pi/2).translate(-500,-1,0),paint(0x287080,{roughness:.19,metalness:.24,bumpMap:ripple,bumpScale:.035}))
+   // Lake edge follows the actual western embankment, not a straight set-dressing strip.
+   const rock=new T.DodecahedronGeometry(1,0),count=high?300:155
+   const shore=new T.InstancedMesh(rock,paint(0x939ea6,{map:stone,roughness:.97}),count)
+   for(let i=0;i<count;i++){
+     const z=-238+rand()*485
+     let x=-65
+     while(x<30&&nearest(x,z).distance>34)x+=1
+     const r=rand()*2+.36
+     tmp.position.set(x+rand()*5,-.78,z);tmp.scale.set(r*1.45,r*.64,r*1.1)
+     tmp.rotation.set(rand()*.4,rand()*pi,rand()*.5);tmp.updateMatrix();shore.setMatrixAt(i,tmp.matrix)
+   }
+   group.add(shore)
+ }
  const ridges=new T.PlaneGeometry(1,1,384,18),ridgeCol=[]
  for(let j=0;j<=18;j++)for(let i=0;i<=384;i++){
    const a=i/384*tau,h=j/18
    const r=625+480*h+sin(a*27+h*6)*39+sin(a*63-h*8)*17
    const y=-25+h*(alpine?460:208)*(.75+.22*sin(a*7)+.14*sin(a*18)+.065*sin(a*53)+.035*cos(a*121)+.021*sin(a*173+h*12))
+   ridges.attributes.uv.setXY(j*385+i,Math.round(tau*900/68)*a/tau,y/64+h*4)
    ridges.attributes.position.setXYZ(j*385+i,300+r*sin(a),y,r*cos(a))
    const c=new T.Color(alpine?(y>291+36*sin(a*41+h*18)?0xf4f9ff:y>130?0x77818a:0x455950):y>110?0x787a64:0x4c694c)
    c.multiplyScalar(.96+.07*rand());ridgeCol.push(c.r,c.g,c.b)
  }
  ridges.setAttribute('color',new T.Float32BufferAttribute(ridgeCol,3));ridges.computeVertexNormals()
- add(ridges,paint(0xffffff,{vertexColors:true}))
+ const mountain=paint(0xffffff,{map:stone,vertexColors:true})
+ mountain.customProgramCacheKey=()=> 'rosso-ridge-v2'
+ mountain.onBeforeCompile=shader=>{
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      vec3 bedrock=texture2D(map,vMapUv).rgb;
+      diffuseColor.rgb*=.56+bedrock*vec3(1.76,2.13,2.64);
+   `)
+ }
+ add(ridges,mountain)
  // Foliage is rendered on crossed alpha-cutout cards with painted needles and twigs.
  function treeMap(kind){
    return canvas(384,512,(c,w,h)=>{
@@ -168,13 +265,17 @@ export function makeTrack(T,id,quality='high'){
        const a=j*2.39,v=rand(),b=(kind===0?.87:kind===1?.79:.45)
        const y=14+v*512*b
        const r=(kind===0?Math.pow(v,.77):kind===1?Math.pow(sin(v*pi*.95),.62):Math.pow(sin(v*pi),.53))*(.58+.40*rand())*176
-       const dx=cos(a)*r,dy=kind===0?r*.23:-r*.07
+       const dx=cos(a)*r*(.76+.24*rand()),dy=kind===0?r*.23:-r*.07
        c.strokeStyle='#372e21';c.lineWidth=2.4;c.beginPath();c.moveTo(192,y+13);c.lineTo(192+dx,y+dy);c.stroke()
        for(let l=0;l<78;l++){
-         const f=rand(),light=rand()*9+(sin(a)+1)*4+(1-v)*6-4*f
+         const f=rand(),light=rand()*9+(sin(a)+1)*5+(1-v)*6-4*f-3*cos(a)
          c.fillStyle='hsl('+(kind===0?141:87+18*rand())+', '+(kind===0?23:34)+'%, '+(9+light)+'%)'
          const u=192+dx*f+(rand()-.5)*26,V=y+dy*f+(rand()-.5)*25
-         c.beginPath();c.ellipse(u,V,2+rand()*4,5+rand()*6,(rand()-.5)*2,0,tau);c.fill()
+         c.beginPath();c.ellipse(u,V,1+rand()*4,2+rand()*6,(rand()-.5)*2,0,tau);c.fill()
+         if(l%4===0){
+           c.fillStyle='hsla('+(kind===0?118:72)+',27%,'+(26+light)+'%,.57)'
+           c.fillRect(u-2,V-3,1.8,2.5)
+         }
        }
      }
    })
@@ -200,6 +301,66 @@ export function makeTrack(T,id,quality='high'){
    forest.castShadow=true;group.add(forest)
  }
  // Paddock: glass viewing gallery, pale fascia, shaded garages, projecting roof.
+ // Tufts along the gravel seam. Single alpha-tested batch; no per-frame billboarding.
+ const verge=canvas(256,128,c=>{
+   for(let i=0;i<600;i++){
+     const x=rand()*256,h=8+rand()**2*105
+     c.strokeStyle='hsl('+(53+rand()*32)+',36%,'+(20+rand()*39)+'%)'
+     c.lineWidth=1+rand()*2;c.beginPath();c.moveTo(x,128);c.lineTo(x+rand()*32-16,128-h);c.stroke()
+   }
+ })
+ const count=high?3700:1420
+ const blades=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:verge,alphaTest:.42,side:T.DoubleSide}),count)
+ for(let i=0;i<count;i++){
+   const s=rand()*length,d=(rand()>.5?1:-1)*(7.84+rand()*1.91)
+   const [x,z,r]=local(s,d),h=.07+rand()*.21
+   tmp.position.set(x,h*.5-.04,z);tmp.rotation.set(0,-r+rand()*pi,0);tmp.scale.set(rand()*.86+.36,h,1);tmp.updateMatrix()
+   blades.setMatrixAt(i,tmp.matrix)
+ }
+ group.add(blades)
+ // Garage bay shutters, sill, translucent overhead lights, enamel bay plates.
+ const frontage=canvas(1024,512,(c,w,h)=>{
+   c.fillStyle='#161b21';c.fillRect(0,0,w,h)
+   for(let i=0;i<4;i++){
+     const x=i*256
+     c.fillStyle='#35383a';c.fillRect(x,0,9,h)
+     c.fillStyle='#a8acaa';c.fillRect(x,0,2,h)
+     c.fillStyle='#fff9d3';c.fillRect(x+41,92,150,4)
+     c.fillStyle='#39464d';c.fillRect(x+11,12,239,64)
+     c.fillStyle='#59646a';c.fillRect(x+11,15,239,8)
+     c.fillStyle='#758084';c.fillRect(x+43,394,89,79)
+     c.fillStyle='#af3425';c.fillRect(x+47,397,81,72)
+     for(let k=0;k<5;k++){c.fillStyle='#1d2225';c.fillRect(x+50,410+k*13,75,4)}
+     c.fillStyle='#080a0a';c.fillRect(x+161,412,69,61)
+     for(let k=0;k<3;k++){c.fillStyle='#3a4143';c.fillRect(x+162,415+k*20,65,2)}
+   }
+   for(let i=0;i<26;i++){
+     c.fillStyle='#535b60';c.fillRect(0,i*13,w,12)
+     c.fillStyle='#a0a8aa';c.fillRect(0,i*13,w,2)
+   }
+   c.fillStyle='#1f252a';c.fillRect(0,333,w,10)
+   c.fillStyle='#b1ada0';c.fillRect(0,481,w,31)
+   c.fillStyle='#f4d34f';c.fillRect(0,488,w,4)
+ })
+ const facades=new T.InstancedMesh(new T.PlaneGeometry(7.3,3.68),paint(0xffffff,{map:frontage}),19)
+ const glass=new T.InstancedMesh(new T.BoxGeometry(.07,2.03,7.88),paint(0x425c70,{metalness:.69,roughness:.15}),19)
+ for(let i=0;i<19;i++){
+   const s=i*8-53
+   for(const [o,d,h] of [[facades,14.8,1.86],[glass,14.195,5.51]]){
+     const [x,z,r]=local(s,d)
+     tmp.position.set(x,h,z);tmp.scale.set(1,1,1);tmp.rotation.set(0,-r-(o===facades?pi/2:0),0);tmp.updateMatrix();o.setMatrixAt(i,tmp.matrix)
+   }
+   mark(s,13.16,4.43,.07,.065,7.98,0xbac4c5)
+   mark(s,13.16,4.82,.07,.065,7.98,0xbac4c5)
+   mark(s,13.16,5.12,.07,.065,7.98,0xbac4c5)
+   mark(s-3.74,13.16,4.67,.12,1.07,.12,0xa4abab)
+   mark(s,12.03,6.88,.13,.2,7.97,0x777e81)
+   if(i%3===0){
+     mark(s,19.22,7.59,2.4,.92,4,0x929493)
+     for(let j=0;j<4;j++)mark(s,17.99,7.25+j*.2,.08,.09,3.75,0x45494a)
+   }
+ }
+ facades.receiveShadow=true;group.add(facades,glass)
  const accent=alpine?0x147399:0xa92d1e
  for(let i=0;i<19;i++){
    const s=i*8-53
@@ -217,11 +378,13 @@ export function makeTrack(T,id,quality='high'){
    mark(0,side*10.84,1,1.12,2,1.4,0xbdbbb2)
  }
  mark(0,0,6.4,22.4,2.04,.46,0x24272b)
+ const plaqueCache=new Map()
  function board(s,d,y,w,h,text,bg='#f7f5ed',fg='#151920'){
-   const map=canvas(512,128,(c,W,H)=>{
+   const map=plaqueCache.get(text)??canvas(512,128,(c,W,H)=>{
      c.fillStyle=bg;c.fillRect(0,0,W,H);c.textAlign='center';c.textBaseline='middle';c.font='italic 900 104px Arial, sans-serif'
      c.fillStyle=fg;c.fillText(text,W/2,H/2+7,W-28)
    })
+   plaqueCache.set(text,map)
    const obj=add(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}))
    const [x,z,r]=local(s,d);obj.rotation.y=-r;obj.position.set(x,y,z)
  }

@@ -66,3 +66,11 @@ Use a current browser with hardware acceleration and **WebGL 2** for the full Th
 - [Asphalt 01](https://polyhaven.com/a/asphalt_01) and [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) diffuse maps are from Poly Haven under [CC0](https://polyhaven.com/license). See [texture credits](dist/track-credits.txt).
 
 Rosso Corsa is an independent project, not affiliated with or endorsed by Ferrari.
+
+## Realism update
+
+- Photographic HDR sky lighting and reflections from [Poly Haven](dist/light/credits.txt), plus softer contact shadows.
+- Revised F40 body profiles, lens and alloy detail, cockpit finishes, and paint response.
+- Layered asphalt with rubber and aggregate, weathered kerbs, textured vegetation and rocks, updated pit scenery, and an Alpine lake surface. See [track texture credits](dist/track-credits.txt).
+- Subtle pitch and roll follow chassis loading; high slip leaves rubber and loose surfaces raise dust on desktop.
+- **Graphics → Auto** adjusts rendering resolution during a run. **High** and **Balanced** keep fixed resolution targets. Compatibility mode carries the same physics but not the full visual effects.

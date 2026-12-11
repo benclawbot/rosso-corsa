@@ -1,0 +1,4 @@
+Environment light: CC0 photographs from Poly Haven, converted to 512×256 RGBE for this game.
+Tuscany: Rural Crossroads — https://polyhaven.com/a/rural_crossroads
+Alps: Kloofendal 48d Partly Cloudy — https://polyhaven.com/a/kloofendal_48d_partly_cloudy
+License: https://polyhaven.com/license

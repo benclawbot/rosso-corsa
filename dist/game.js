@@ -4,6 +4,8 @@ import {makeTrack,tracks} from './tracks.js';
 import {CarPhysics} from './physics.js';
 import {RaceAudio} from './audio.js';
 import {CanvasRaceView} from './compat.js';
+import {makeLightProbes} from './lighting.js';
+import {makeMotionFX} from './motion-fx.js';
 
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -17,15 +19,16 @@ const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(57,1,.07,2800);
 const look=new THREE.Vector3(),want=new THREE.Vector3(),eye=new THREE.Vector3();
 const shadowCenter=new THREE.Vector3(), forward=new THREE.Vector3();
-let renderer,fallback,sim,audio,model,simState,track,shadowLight,shading,sky,environment;
+let renderer,fallback,sim,audio,model,simState,track,shadowLight,shading,sky,environment,fx,probes;
 let selected=tracks[0].id, mode='menu', muted=false, cameraIndex=0, oldHeading=0;
 let lastFrame=0, accumulator=0, visualClock=0, mapTime=0, hudTime=0, vShake=0, wheelSpin=0;
 let lastS=0,crossed=false,progress=0,lapStart=0,raceTime=0,invalid=false,lastLap=NaN,best=NaN,ghostRecord=[],ghostBest=[],ghostCursor=0,ghost=null,lastGhost=-1;
+let gpuMode='auto',renderRatio=1,frameEma=0,qualityStamp=0,lightRevision=0;
 let assist='sport',automatic=true,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
 let tiltOn=false,tiltValue=0,tiltCenter=null;
 const cfg={
-  toscana:{sun:[-.62,.38,.69],tint:0xffe3b9,sky:[.12,.31,.55],haze:[.79,.78,.7],fog:0xb1c2c5,density:.00058},
-  alpi:{sun:[-.48,.65,.53],tint:0xffe8cd,sky:[.072,.21,.39],haze:[.69,.82,.9],fog:0xa8c8d9,density:.00060}
+  toscana:{sun:[.7765,.2638,.5722],tint:0xffe3bf,sky:[.11,.25,.49],haze:[.76,.76,.67],fog:0xc0c1b5,density:.00053,env:.56,light:2.50,skyGain:.49},
+  alpi:{sun:[.5412,.743,.3937],tint:0xfff0df,sky:[.09,.21,.42],haze:[.68,.79,.87],fog:0xa0b9c8,density:.00048,env:.64,light:2.85,skyGain:.52}
 };
 const defaultCfg=cfg.toscana;
 const sunOffset=new THREE.Vector3();
@@ -33,9 +36,9 @@ const setMsg=s=>{if(s!==lapMessage){lapMessage=s;$('message').textContent=s}};
 const shadowKeyLow=(x,z)=>Math.round(x/2)*2+'|'+Math.round(z/2)*2;
 let shadowKey='';
 const shader={
- uniforms:{sun:{value:new THREE.Vector3()},zenith:{value:new THREE.Color()},horizon:{value:new THREE.Color()},environmentPass:{value:0}},
+ uniforms:{sun:{value:new THREE.Vector3()},zenith:{value:new THREE.Color()},horizon:{value:new THREE.Color()},environmentPass:{value:0},photo:{value:null},photoMix:{value:0},skyGain:{value:.50}},
  vertexShader:'varying vec3 vD; void main(){vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
- fragmentShader:`varying vec3 vD; uniform vec3 sun; uniform vec3 zenith; uniform vec3 horizon; uniform float environmentPass;
+ fragmentShader:`varying vec3 vD; uniform vec3 sun; uniform vec3 zenith; uniform vec3 horizon; uniform float environmentPass; uniform sampler2D photo; uniform float photoMix,skyGain;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),u.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),u.x),u.y);}
  float fb(vec2 p){return .56*noise(p)+.27*noise(p*2.08)+.11*noise(p*4.25)+.06*noise(p*8.45);}
@@ -46,6 +49,12 @@ const shader={
  vec3 vapor=mix(vec3(.57,.63,.67),vec3(1.51,1.41,1.24),smoothstep(.27,.69,shape)+.16*pow(s,4.));
  col=mix(col,vapor,cloud*.85); col+=vec3(1.5,1.09,.73)*pow(s,125.); col+=vec3(3.1,2.5,1.85)*smoothstep(.99979,.99994,s)*(1.-environmentPass*.85);
  if(d.y<0.)col=mix(horizon,vec3(.17,.20,.12),smoothstep(0.,.35,-d.y));
+ if(photoMix>0.0){
+   vec2 photoUV=vec2(atan(d.z,d.x)*.159154943+.5,asin(clamp(d.y,-1.,1.))*.318309886+.5);
+   vec3 captured=min(texture2D(photo,photoUV).rgb*skyGain,vec3(12.));
+   // Preserve the geometric skyline and use real sky only above its lower band.
+   col=mix(col,captured,photoMix*smoothstep(.023,.24,d.y));
+ }
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -56,31 +65,61 @@ function skyObject(radius){
  const o=new THREE.Mesh(new THREE.SphereGeometry(radius,44,28),m);o.frustumCulled=false;o.renderOrder=-20;return o;
 }
 function daylight(id){
- const t=cfg[id]??defaultCfg,dir=new THREE.Vector3(...t.sun).normalize();
- for(const o of [sky]){const u=o.material.uniforms;u.sun.value.copy(dir);u.zenith.value.setRGB(...t.sky);u.horizon.value.setRGB(...t.haze);}
+ const t=cfg[id]??defaultCfg,dir=new THREE.Vector3(...t.sun).normalize(),revision=++lightRevision;
+ const u=sky.material.uniforms;
+ u.sun.value.copy(dir);u.zenith.value.setRGB(...t.sky);u.horizon.value.setRGB(...t.haze);u.photoMix.value=0;u.skyGain.value=t.skyGain;
  if(environment){environment.dispose();environment=null;}
- const probe=new THREE.Scene(), dome=skyObject(85),u=dome.material.uniforms;
- u.sun.value.copy(dir);u.zenith.value.setRGB(...t.sky);u.horizon.value.setRGB(...t.haze);u.environmentPass.value=1;
- probe.add(dome);const pmrem=new THREE.PMREMGenerator(renderer);
- environment=pmrem.fromScene(probe,.035,.1,110,{size:128});scene.environment=environment.texture;scene.environmentIntensity=.62;
- pmrem.dispose();dome.geometry.dispose();dome.material.dispose();
- shadowLight.color.setHex(t.tint);sunOffset.copy(dir).multiplyScalar(73);
+ const probe=new THREE.Scene(), fallbackDome=skyObject(90),fu=fallbackDome.material.uniforms;
+ fu.sun.value.copy(dir);fu.zenith.value.setRGB(...t.sky);fu.horizon.value.setRGB(...t.haze);fu.environmentPass.value=1;
+ probe.add(fallbackDome);const pmrem=new THREE.PMREMGenerator(renderer);
+ environment=pmrem.fromScene(probe,.04,.1,110,{size:64});scene.environment=environment.texture;scene.environmentIntensity=t.env;
+ pmrem.dispose();fallbackDome.geometry.dispose();fallbackDome.material.dispose();
+ probes.load(id).then(data=>{
+  if(revision!==lightRevision)return;
+  scene.environment=data.probe.texture;scene.environmentIntensity=t.env;
+  u.photo.value=data.tex;u.photoMix.value=1;
+  if(environment){environment.dispose();environment=null;}
+ }).catch(()=>{});
+ shadowLight.color.setHex(t.tint);shadowLight.intensity=t.light;sunOffset.copy(dir).multiplyScalar(69);
  scene.fog=new THREE.FogExp2(t.fog,t.density);
 }
 function setupRenderer(){
  renderer=new THREE.WebGLRenderer({canvas:$('scene'),antialias:!coarse,powerPreference:'high-performance',alpha:false});
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
- renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1.35:1.65));
- renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
- scene.add(new THREE.HemisphereLight(0xcce0ff,0x94816a,.9));
+ probes=makeLightProbes(THREE,renderer);
+ applyGpuMode('auto');
+ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.00;
+ scene.add(new THREE.HemisphereLight(0xcce0ff,0x8c815f,.62));
  shadowLight=new THREE.DirectionalLight(0xffe3b9,3.15);shadowLight.castShadow=true;
  shadowLight.shadow.mapSize.set(coarse?1024:2048,coarse?1024:2048);
  Object.assign(shadowLight.shadow.camera,{left:-31,right:31,top:31,bottom:-31,near:.3,far:143});
- shadowLight.shadow.normalBias=.075;shadowLight.shadow.bias=-.00022;
- scene.add(shadowLight,shadowLight.target);sky=skyObject(1600);scene.add(sky);
- const ground=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color:0x1c170f,transparent:true,opacity:.25,depthWrite:false}));
- ground.rotation.x=-Math.PI/2;ground.scale.set(1.07,2.07,1);scene.add(ground);shading=ground;
+ shadowLight.shadow.normalBias=.045;shadowLight.shadow.bias=-.00015;shadowLight.shadow.radius=2.0;
+ scene.add(shadowLight,shadowLight.target);sky=skyObject(1600);scene.add(sky);fx=makeMotionFX(THREE,scene,coarse);
+ const softShadow=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
+  uniforms:{opacity:{value:.37}},
+  vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'varying vec2 vUv;uniform float opacity;void main(){vec2 c=(vUv-.5)*2.;float v=max(0.,1.-dot(c,c));gl_FragColor=vec4(.024,.020,.016,pow(v,1.6)*opacity);}'
+ });
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(2.9,5.4),softShadow);
+ ground.rotation.x=-Math.PI/2;scene.add(ground);shading=ground;
  addEventListener('resize',resize);resize();
+}
+function applyGpuMode(opt){
+ gpuMode=opt;
+ if(!renderer)return;
+ const set=opt==='high'?(coarse?1.65:1.9):opt==='balanced'?.95:(coarse?1.20:1.58);
+ renderRatio=Math.min(devicePixelRatio||1,set);
+ renderer.setPixelRatio(renderRatio);frameEma=0;qualityStamp=performance.now();
+}
+function adaptGpu(now,dt){
+ if(!renderer||gpuMode!=='auto'||mode!=='drive'||!dt)return;
+ frameEma=frameEma?lerp(frameEma,dt,.035):dt;
+ if(now-qualityStamp<3300)return;
+ qualityStamp=now;
+ const max=Math.min(devicePixelRatio||1,coarse?1.25:1.65),low=coarse?.72:.81;
+ const target=frameEma>.0245?Math.max(low,renderRatio*.88):frameEma<.018?Math.min(max,renderRatio*1.045):renderRatio;
+ if(Math.abs(target-renderRatio)>.025){renderRatio=target;renderer.setPixelRatio(target);}
 }
 function resize(){const w=$('stage').clientWidth,h=$('stage').clientHeight;if(!w||!h)return;if(fallback){fallback.resize(w,h);return;}if(!renderer)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);}
 const oldTracks=new Map();
@@ -100,6 +139,7 @@ function course(id){
 function saveKey(){return 'rosso-corsa/v1/lap/'+selected+'/'+assist+'/'+(automatic?'auto':'manual')}
 function loadBest(){best=NaN;ghostBest=[];try{const a=JSON.parse(localStorage.getItem(saveKey()));if(Number.isFinite(a?.time)&&a.time>0){best=a.time;ghostBest=Array.isArray(a.record)?a.record:[]}}catch{}}
 function reset(){
+ fx?.reset();
  const start=track.sample?.(track.length-19)??track.spawn;
  sim.reset(start.x,start.z,start.heading??track.spawn?.heading??0);simState=sim.state??sim;lastS=track.nearest(start.x,start.z).s;
  crossed=false;progress=0;lapStart=raceTime;invalid=false;lastGhost=-1;ghostRecord=[];ghostCursor=0;
@@ -159,6 +199,7 @@ function frameInput(){
  $('recover').onclick=reset;$('pause').onclick=pause;$('view').onclick=changeCamera;$('up').onclick=()=>{shiftUp=true};$('down').onclick=()=>{shiftDown=true};
  $('sound').onclick=()=>{muted=!muted;audio.mute(muted);$('sound').textContent=muted?'Sound off':'Sound on';$('sound').setAttribute('aria-label',muted?'Enable sound':'Mute sound');if(!muted)audio.start?.()?.catch(()=>{});};
  $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await $('stage').requestFullscreen?.();if(coarse)try{await screen.orientation?.lock?.('landscape')}catch{}}}catch{}};
+ $('graphics').onchange=()=>applyGpuMode($('graphics').value);
  $('options').onsubmit=e=>{e.preventDefault();drive();};
 }
 function changeCamera(){cameraIndex=(cameraIndex+1)%3;$('view').title=['Chase (C)','Cockpit (C)','Bumper (C)'][cameraIndex];}
@@ -237,7 +278,8 @@ function updateHud(){
 function visual(dt){
  if(fallback){fallback.paint(track,simState,{menu:mode==='menu',camera:cameraIndex,id:selected});return;}
  const s=simState, root=model.root;
- const y=track.heightAt(s.x,s.z)||0;root.position.set(s.x,y+.009,s.z);root.rotation.y=-s.heading;
+ const {pitch,roll}=fx.update(mode==='drive'?dt:0,s,track,surface);
+ const y=track.heightAt(s.x,s.z)||0;root.position.set(s.x,y+.009,s.z);root.rotation.set(pitch,-s.heading,roll,'YXZ');
  forward.set(Math.sin(s.heading),0,-Math.cos(s.heading));
  const sp=(s.speed||0)*(Math.sign(s.vx*forward.x+s.vz*forward.z)||1);
  wheelSpin-=sp*dt/.325;
@@ -246,7 +288,7 @@ function visual(dt){
  if(model.brakeLights)model.brakeLights.emissiveIntensity=s.brake>.2?2.5:.45;
  model.setDials?.(s.rpm,Math.abs(s.speed*3.6));
  root.updateMatrixWorld(true);
- shading.position.set(s.x,y+.019,s.z);
+ shading.position.set(s.x,y+.016,s.z);shading.rotation.set(-Math.PI/2,0,-s.heading);
  if(mode!=='drive'&&mode!=='paused'){
   const a=-.82+Math.sin(visualClock*.16)*.24;
   want.set(Math.sin(a)*5.8,2.04,Math.cos(a)*5.8).applyMatrix4(root.matrixWorld);
@@ -257,7 +299,7 @@ function visual(dt){
   eye.lerp(want,1-Math.exp(-dt*8));look.copy(root.position).addScaledVector(forward,8.8);look.y+=.55;
  }else if(cameraIndex===1){
   eye.set(-.36,1.03,-.09).applyMatrix4(root.matrixWorld);
-  look.copy(eye).addScaledVector(forward,25);look.y-=.71;
+  look.copy(eye).addScaledVector(forward,25);look.y+=pitch*10-.71;
  }else{
   eye.set(0,.55,-2.23).applyMatrix4(root.matrixWorld);
   look.copy(eye).addScaledVector(forward,23);look.y+=.26;
@@ -268,7 +310,7 @@ function visual(dt){
   vShake=lerp(vShake,(surface==='asphalt'?.01:.06)*Math.min(1,s.speed*.11)+(s.impact||0)*.15,Math.min(1,dt*11));
   camera.position.y+=Math.sin(visualClock*38)*vShake;
  }
- camera.lookAt(look);sky.position.copy(camera.position);
+ camera.lookAt(look);camera.rotateZ(roll*(cameraIndex===1?.47:.15));sky.position.copy(camera.position);
  const key=shadowKeyLow(s.x,s.z);
  if(shadowKey!==key||Math.abs(angle(s.heading,oldHeading))>.07){shadowKey=key;oldHeading=s.heading;shadowCenter.set(Math.round(s.x/2)*2,y,Math.round(s.z/2)*2);shadowLight.target.position.copy(shadowCenter);shadowLight.position.copy(shadowCenter).add(sunOffset);renderer.shadowMap.needsUpdate=true;}
  paintGhost();renderer.render(scene,camera);
@@ -282,12 +324,12 @@ function animate(now){
   if(now-mapTime>85){drawMap();mapTime=now;}
  }
  if(mode!=='menu'||visualClock<1.2){audio.update(simState,{cockpit:cameraIndex===1,surface,paused:mode!=='drive'});}
- visual(dt);
+ adaptGpu(now,dt);visual(dt);
 }
 try{
  try{setupRenderer();}catch(e){
   const old=$('scene'),next=old.cloneNode();old.replaceWith(next);renderer=null;
-  fallback=new CanvasRaceView(next);addEventListener('resize',resize);resize();
+  fallback=new CanvasRaceView(next);$('graphics').disabled=true;addEventListener('resize',resize);resize();
   const note=document.createElement('span');note.className='compat-note';note.textContent='Compatibility graphics';note.title='WebGL 2 unavailable. Driving physics and sound are unchanged.';$('stage').append(note);
  }
  sim=new CarPhysics();audio=new RaceAudio();if(renderer){model=makeCar(THREE);scene.add(model.root);}
