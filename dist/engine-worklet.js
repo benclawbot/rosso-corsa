@@ -1,4 +1,4 @@
-import {EngineDSP} from './audio.js'
+import {EngineDSP} from './audio.js?v=5'
 class RossoV8 extends AudioWorkletProcessor {
   constructor(){
     super()

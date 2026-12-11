@@ -1,0 +1,6 @@
+Rosso Corsa / Build 05
+menu-f40.webp and menu-f40-small.webp are two optimized encodings of an
+original illustrative menu cover generated with OpenAI ImageGen for this game.
+They are not screenshots of the real-time renderer and do not include the
+user-provided reference photo. Inspect F40 shows the live 3D model where
+WebGL 2 is available. Ferrari and F40 identify the subject; unaffiliated.

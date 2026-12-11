@@ -15,7 +15,7 @@ Take an F40-inspired, twin-turbo V8 through two original circuits. Cross the lin
 
 Both layouts are fictional. For a first run, try **Colli Rossi → Assisted → Automatic**. Assisted enables ABS and traction control. Sport keeps traction control but removes ABS. Unassisted switches off both.
 
-Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to the approach to the start line. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them.
+Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to a nearby point on the circuit. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them.
 
 ## Controls
 
@@ -26,8 +26,9 @@ Select **Start time attack**. Running too far beyond the kerbs invalidates the c
 | Brake | S, ↓ or Space | Brake |
 | Reverse at low speed | Hold X | Use Recover if stuck |
 | Downshift / upshift in manual | Q / E | − / + |
-| Cycle chase, cockpit and bumper views | C | Camera |
-| Return to start | R | Recover |
+| Cycle chase, cockpit, bumper and rear three-quarter views | C | Camera |
+| Recover to the nearby circuit | R | Recover |
+| Restart the run | Shift+R | Pause → Restart |
 | Pause / resume | Esc | Pause / Resume |
 
 On a phone, rotate to landscape first. To steer by tilt, hold the device in your neutral driving position, tap **Tilt** and allow motion access if prompted. The first sensor reading sets the centre. Steering buttons still work if your browser blocks motion access.
@@ -89,3 +90,17 @@ Rosso Corsa is an independent project, not affiliated with or endorsed by Ferrar
 The F40 has real recesses behind the side intakes, transparent engine glass, and a modeled engine bay. Both tracks now use eleven Blender-baked [CC0 vegetation views](dist/track-credits.txt), clustered and seated to terrain. The finish pass adds anti-aliasing and depth-based contact shading; wheel shadows use the individual tire locations. Balanced graphics omits the more costly occlusion effect.
 
 [Colli Rossi chase capture](docs/views/build04-toscana-chase.jpg) · [Lago Bianco chase capture](docs/views/build04-alpi-chase.jpg). These come directly from the scene at 1012×468 on the offscreen phone profile. They are not Android screenshots or external renders. [Repeat the visual checks](tests/visual/README.md).
+
+## Build 05: F40, circuits and controls
+
+The opening screen uses new [Image Gen F40 artwork](dist/menu-f40.webp). It is a static cover, not footage from the game. **Inspect F40** still opens the interactive 3D paddock where WebGL 2 is supported.
+
+- Reworked F40 body panels, rear lights, engine-bay details and cockpit. The graphics from the chase, cockpit and paddock still come from the live renderer.
+- Both circuits now have driven elevation changes and banked corners. Terrain and roadside detail follow the grade; the vehicle feels the slopes as well as displaying them.
+- New vehicle self-shadows and contact lighting improve grounding without changing the lighting into a weather effect.
+- More progressive assisted steering, touch slides between controls, corrected screen-relative tilt calibration, and full-car guardrail checks. Pause separates **Resume** from **Restart**; setup preferences stay on this device and existing lap records are preserved.
+- The synthesized V8 now reacts to load and shifts with distinct exhaust pulses, turbo relief, and cabin sound. Different surfaces have different tire and road sound. It is not a recording of a real car. [Hear a 10-second game launch](docs/audio/build05-launch.mp3).
+
+Run `npm test` for automated checks. The [offscreen QA instructions](tests/visual/README.md) also cover direct WebGL scenes and full timed laps with scripted controls. Physical phone frame rates and motion sensors require an on-device test.
+
+Actual game captures: [F40 inspection](docs/views/build05-f40-paddock.jpg) · [Alpine chase](docs/views/build05-alpi-chase.jpg) · [Tuscany cockpit](docs/views/build05-toscana-cockpit.jpg). All three are direct offscreen WebGL buffers at 1012×468. The release passed 61 automated tests, a timed scripted lap on each circuit, and 26 phone-size and desktop-size native renderer checks with no GL errors.

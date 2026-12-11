@@ -20,14 +20,16 @@ export class CarPhysics {
       ax:0,ay:0,shiftTime:0,up:false,down:false,reversing:false});
     return this;
   }
-  step(dt,input={},surface='asphalt'){
+  step(dt,input={},surface='asphalt',slope){
     if (!(dt>0)) return this;
     dt=Math.min(.25,dt);
     const n=Math.ceil(dt*180), road=Object.hasOwn(roads,surface)?roads[surface]:roads.asphalt;
-    for(let i=0;i<n;i++) this.integrate(dt/n,input,road);
+    // pitch is positive uphill; roll is positive with the right edge high.
+    const gx=-G*Math.sin(slope?.pitch||0),gy=-G*Math.sin(slope?.roll||0);
+    for(let i=0;i<n;i++) this.integrate(dt/n,input,road,gx,gy);
     return this;
   }
-  integrate(dt,k,[mu,rr]){
+  integrate(dt,k,[mu,rr],gx=0,gy=0){
     const sh=Math.sin(this.heading), ch=Math.cos(this.heading);
     const u=this.vx*sh-this.vz*ch, v=this.vx*ch+this.vz*sh;
     const speed=Math.abs(u);
@@ -56,7 +58,11 @@ export class CarPhysics {
     }
     this.up=!!k.shiftUp; this.down=!!k.shiftDown;
     const load=this.shiftTime?0:this.throttle;
-    const rpmTarget=Math.max(1050+2450*load,speed*rpmPerMS*ratios[this.gear]);
+    // The clutch initially lets the motor flare, then loads it down until
+    // output shaft and engine speeds match. No sustained 3500 rpm plateau.
+    const shaft=speed*rpmPerMS*ratios[this.gear];
+    const takeup=1050+(2670-950*clamp(shaft/3350))*load;
+    const rpmTarget=Math.max(takeup,shaft);
     this.rpm=lag(this.rpm,Math.min(8100,rpmTarget),dt,.066);
     const spool=load*clamp((this.rpm-1900)/2150);
     this.boost=lag(this.boost,spool,dt,spool>this.boost?.31:.115);
@@ -87,11 +93,30 @@ export class CarPhysics {
     const frontLat=fyF*cs+fxF*sn;
     const resist=sign*(.395*u*u+rr*M*G);
     let ax=(fxF*cs-fyF*sn+fxR-resist)/M;
+    // Assisted only: model a short outside-wheel brake pulse if the rear
+    // rotates faster than the steering rack demands. It only dissipates yaw;
+    // no track data or automatic counter-steering enters this calculation.
+    if(k.stability && u>8){
+      const ref=clamp(u*Math.tan(delta)/(L+.00225*u*u),-9/u,9/u);
+      const excess=Math.abs(this.yawRate)-Math.sign(this.yawRate)*ref-.025;
+      if(excess>0){
+        const halfTrack=.82, demand=clamp((u-8)/10)*Math.min(.19*weight*mu,excess*8*I/halfTrack);
+        const bias=Math.min(demand,Math.max(0,-fxF)*.38);
+        const grip=Math.sqrt(Math.max(0,(ff+fr)**2-(frontLat+fyR)**2));
+        const extra=Math.min(demand-bias,Math.max(0,grip+fxF+fxR));
+        this.yawRate-=Math.sign(this.yawRate)*Math.min(Math.abs(this.yawRate),(bias+extra)*halfTrack/I*dt);
+        ax-=extra/M;
+      }
+    }
+    // Ground contact (rather than gravity) is what pitches the body.
+    const contactX=ax;
+    ax+=gx;
     if((u+ax*dt)*sign<0 && (!load || this.brake)) ax=-u/dt;
     if(speed<.05 && Math.abs(thrust)<brake+rr*M*G) ax=-u/dt;
-    const ay=(frontLat+fyR)/M;
-    this.ax=lag(this.ax,ax,dt,.095);
-    this.ay=lag(this.ay,ay,dt,.062);
+    const contactY=(frontLat+fyR)/M;
+    const ay=contactY+gy*clamp(speed/2);
+    this.ax=lag(this.ax,gx?contactX:ax,dt,.095);
+    this.ay=lag(this.ay,contactY,dt,.062);
     this.yawRate+=(A*frontLat-B*fyR)/I*dt;
     this.yawRate*=Math.exp(-dt*(.23+(tc?1.6*clamp(Math.abs(sr)*5):0)));
     this.heading+=this.yawRate*dt;

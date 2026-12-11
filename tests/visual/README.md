@@ -36,3 +36,7 @@ done
 The three reproducible samples per circuit are at 12%, 43% and 67% of centreline distance. The car is placed on the track tangent at a nominal 90 km/h to engage speed-dependent framing. These are static poses, not simulated cornering or a lap time test. The centre luminance sample may include scenery on turns, so the straight-line exposure check applies only to grid shots. Inspect the PNGs for missing sections of track, detached tire shadows and abrupt material changes.
 
 For the higher-density phone path, run `QA_DPR=1.2 node render.mjs "$DIST" toscana phone midlap`. This keeps the logical viewport at 844×390 and captures a 1012×468 drawing buffer. At this density the automatic quality setting selects the ambient occlusion branch where floating-point render targets are supported. JSON reports whether the finish stage was enabled and the number of scene/composite calls. Triangle and draw counts include shadow rendering. Files from this run end in `-dpr12`.
+
+## Menu, inputs and timed laps without a browser
+
+Run `node tests/visual/controls-smoke.mjs` from the project root in Node 24. This invokes the game’s actual input and dynamics modules with scripted key, pointer and tilt events, and completes a timed lap on each track. Test records and ghosts use temporary in-memory storage. It does not exercise actual mobile motion sensors or haptics.

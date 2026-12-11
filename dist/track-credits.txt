@@ -22,3 +22,13 @@ https://polyhaven.com/a/shrub_02
 https://polyhaven.com/a/shrub_03
 https://polyhaven.com/license
 Pit masonry reuses paddock/wall-color.webp (see paddock/credits.txt).
+
+Build 05: track-shrub.js and track-shrub.webp are a compact indexed mesh
+and 512px diffuse/alpha texture packed in Blender from Poly Haven's CC0
+shrub_02_b_LOD2 asset (https://polyhaven.com/a/shrub_02). Geometry is
+decimated for near-field scattering. License: https://polyhaven.com/license
+track-shrub.js also contains two simplified rocks by Kless Gyzen from
+https://polyhaven.com/a/rock_moss_set_01 (track-lichen.jpg), plus geometry
+and RGBA data (track-blade.webp) for a tuft by Rico Cilliers from
+https://polyhaven.com/a/grass_bermuda_01. Both CC0 1.0; simplified and
+packed in Blender for the game's distance-dependent vegetation layer.

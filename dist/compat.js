@@ -11,13 +11,16 @@ export class CanvasRaceView {
     const ctx=this.g,w=this.c.width,h=this.c.height;
     const a=id==='alpi', near=track.nearest(state.x,state.z);
     const horizon=h*(camera===1?.48:.40),head=state.heading,ca=Math.cos(head),sa=Math.sin(head),f=w*.79;
-    const height=camera===1?1.09:camera===2?.62:2.61;
+    const rideHeight=camera===1?1.09:camera===2?.62:2.61;
+    const ground=track.heightAt?.(state.x,state.z)??near.y??0;
+    const grade=track.slopeAt?.(state.x,state.z,state.heading);
+    const incline=Math.tan(Math.max(-.2,Math.min(.2,grade?.pitch??0)));
     const tx=state.x-(camera===0?5.7:0)*sa,tz=state.z+(camera===0?5.7:0)*ca;
     const project=(x,y,z)=>{
       const lateral=(x-tx)*ca+(z-tz)*sa;
       const depth=(x-tx)*sa-(z-tz)*ca;
       if(depth<2.0)return null;
-      return [w*.5+f*lateral/depth,horizon+f*(height-y)/depth];
+      return [w*.5+f*lateral/depth,horizon+f*((ground+rideHeight-y)/depth+incline*.70)];
     };
     const polygon=(pts,color)=>{if(pts.some(p=>!p))return;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...pts[0]);for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);ctx.closePath();ctx.fill();};
     if(menu&&this.hero.naturalWidth){
@@ -40,7 +43,7 @@ export class CanvasRaceView {
     const list=[];
     for(let j=-8;j<=153;j++){const q=track.sample(near.s+j*3.3),depth=(q.x-tx)*sa-(q.z-tz)*ca;list.push({q,depth});}
     const half=track.roadWidth*.5, wall=track.barrierHalfWidth??10;
-    const v=(q,d,y=0)=>project(q.x+q.nx*d,y,q.z+q.nz*d);
+    const v=(q,d,y=0)=>project(q.x+q.nx*d,(q.y??0)+d*(q.bank??0)+y,q.z+q.nz*d);
     const strip=(a,b,l,r,c,y=0)=>polygon([v(a,l,y),v(a,r,y),v(b,r,y),v(b,l,y)],c);
     const wallFace=(a,b,d,y1,y2,c)=>polygon([v(a,d,y1),v(b,d,y1),v(b,d,y2),v(a,d,y2)],c);
     for(let i=list.length-1;i>0;i--){

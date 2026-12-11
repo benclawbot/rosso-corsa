@@ -18,30 +18,38 @@ vec3 fromDepth(vec2 xy,float d){
 float depthAt(vec2 uv){return texture2D(sceneDepth,clamp(uv,vec2(.0001),vec2(.9999))).r;}
 float contrastValue(vec3 c){return sqrt(max(0.,dot(c,vec3(.2126,.7152,.0722))));}
 float cavity(vec2 uv,float d){
- if(d>=.99985||useAO<.5)return 1.;
+ // Take derivatives before any depth-dependent early-out. Forming a gradient
+ // on only part of a quad causes broken silhouettes on mobile GPU drivers.
  vec3 p=fromDepth(uv,d);
- float z=-p.z;
- if(z>57.||z<.15)return 1.;
  vec3 vx=dFdx(p),vy=dFdy(p);
- vec3 nor=normalize(cross(vx,vy));
- if(max(length(vx),length(vy))>.26*z)return 1.;
+ float z=-p.z;
+ if(d>=.99999||z>51.||z<.15||max(length(vx),length(vy))>.26*z)return 1.;
+ vec3 rawNormal=cross(vx,vy);
+ vec3 nor=rawNormal*inversesqrt(max(1.e-20,dot(rawNormal,rawNormal)));
  float falloff=1.-smoothstep(14.,51.,z);
- float rPx=clamp(.43/(-p.z)*.83/pixel.y,2.,15.);
- float angle=2.39996323*(mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y)*3.,5.)/5.);
+ // Reproject a world-space radius with the actual cockpit/chase lens.
+ float rPx=clamp(.43/(2.*z*pixel.y*invProjection[1].y),2.,16.);
+ // Fixed, diametrically opposed contacts on alternating radial rings.
+ // No per-sample trigonometry or animated noise to crawl as the car moves.
+ vec2 dir=mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5
+   ? vec2(1.,0.) : vec2(.92387953,.38268343);
+ mat2 step45=mat2(.70710678,.70710678,-.70710678,.70710678);
  float occ=0.;
  for(int i=0;i<8;i++){
-  float j=float(i);
-  float k=angle+j*.7853982;
-  vec2 duv=vec2(cos(k),sin(k))*pixel*rPx*(i<4?.58:1.);
-  vec2 qUv=uv+duv;float dq=depthAt(qUv);
-  if(dq<.9999){
+  // Nearest depth taps must be unprojected at pixel centres, not at a
+  // filtered coordinate, or even a flat inclined road appears occluded.
+  vec2 tap=floor(dir*rPx*((i%2==0)?.57:1.)+.5);
+  vec2 qUv=clamp(uv+tap*pixel,pixel*.5,1.-pixel*.5);
+  dir=step45*dir;
+  float dq=depthAt(qUv);
+  if(dq<.99999){
    vec3 off=fromDepth(qUv,dq)-p;
    float dd=length(off);
-   float signal=max(0.,dot(nor,off)-.020)/max(dd,.025);
+   float signal=max(0.,dot(nor,off)-.010)/max(dd,.025);
    occ+=signal*(1.-smoothstep(.15,.67,dd));
   }
  }
- return 1.-min(.34,occ*.164)*falloff;
+ return 1.-min(.36,occ*.17)*falloff;
 }
 void main(){
  vec3 here=texture2D(sceneColor,vUv).rgb;
@@ -60,7 +68,7 @@ void main(){
   float q=contrastValue(smoothB);
   here=mix(here,q>=lo&&q<=hi?smoothB:smoothA,.88);
  }
- here*=cavity(vUv,depthAt(vUv));
+ if(useAO>.5)here*=cavity(vUv,depthAt(vUv));
  gl_FragColor=vec4(here,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>

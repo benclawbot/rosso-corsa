@@ -11,3 +11,42 @@
 .minimal-hud .hud{display:none!important}.running .brand{opacity:.72}.running .topbuttons button{background:#1015108a;border-color:#fff3}.running #map{opacity:.84}.running .dash{background:#101510a8;border:1px solid #fff3;border-radius:6px}.running .touch button{background:#14191695;border-color:#fff5}.running .touch .pedal button:last-child{background:#a3382aa5}@media(max-height:540px) and (orientation:landscape){.timing strong{font-size:24px}.timing{top:54px}.dash{width:135px}.read b{font-size:25px}}
 
 .build-id{display:block;color:#d1c9b8;letter-spacing:.12em;font:600 9px ui-monospace,monospace;margin-top:.35rem}
+
+/* Build 05: real pause state and controls that clear notches in landscape. */
+.setup-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:.25rem}
+.text-action{color:#f3e0b8;background:none;font-size:.76rem;text-underline-offset:3px;text-decoration:underline;min-height:38px;padding:0 2px}
+.race-actions{display:flex;gap:8px}.race-actions .primary{flex:1;min-width:0}.race-actions .secondary{padding:0 .8rem;background:#ffffff10;border:1px solid #ffffff3a;border-radius:3px;white-space:nowrap}
+.running .setup h1,.running .setup .eyebrow,.running .setup .intro,.running .setup .keys,.running .setup .touch-note{display:none}
+#paused-title{font:500 clamp(32px,6vw,52px)/1 Georgia,serif;letter-spacing:-.05em;margin:0 0 .8rem;color:var(--paper)}
+#controls-guide{width:min(420px,calc(100vw - 28px));max-height:calc(100dvh - 32px);padding:0;background:#191b16;color:#f2ebda;border:1px solid #a9956c80;border-radius:6px;box-shadow:0 18px 60px #000b}
+#controls-guide::backdrop{background:#0a0b09c9}.guide{padding:1.05rem 1.25rem}.guide h2{font:500 2.25rem/1 Georgia,serif;letter-spacing:-.05em;margin:.55rem 0 1rem}.guide dl{margin:0 0 1rem}.guide dt{font-size:.85rem;font-weight:700;color:#f4d7a9;margin-top:.65rem}.guide dd{font-size:.87rem;line-height:1.43;margin:.2rem 0 0;color:#e8e5db}.guide button{font-size:.88rem}
+@media(max-width:680px),(max-height:540px) and (orientation:landscape){
+ .top{top:max(7px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+ .dash{right:max(12px,env(safe-area-inset-right))}.extra{left:max(12px,env(safe-area-inset-left))}
+ .running .setup{padding:12px 14px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .setup{top:max(52px,calc(env(safe-area-inset-top) + 45px));max-height:calc(100% - max(58px,calc(env(safe-area-inset-top) + 50px)) - env(safe-area-inset-bottom))}
+ .dash{bottom:max(67px,calc(env(safe-area-inset-bottom) + 58px))}
+ .extra{bottom:max(69px,calc(env(safe-area-inset-bottom) + 60px))}
+}
+
+#menu-art{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#menu-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:80% 50%}
+.running #menu-art,.inspection #menu-art{display:none}
+body:not(.running):not(.inspection) .grade{background:linear-gradient(90deg,#0e0e0dec 0%,#10100fd5 25%,#10101080 41%,transparent 66%),linear-gradient(0deg,#10100fc0,transparent 25%)}
+.menu-caption{font-size:9px!important;letter-spacing:.09em!important;color:#f5ecd8;opacity:.72;margin-top:.45rem}
+@media(orientation:portrait){
+ body:not(.running):not(.inspection) #menu-art{height:min(53%,87vw);background:#171716}
+ #menu-art img{object-position:91% 52%}
+ body:not(.running):not(.inspection) .grade{background:linear-gradient(180deg,#12121288 0%,transparent 16%,transparent 27%,#161614 51%)}
+ body:not(.running):not(.inspection) .setup{transform:none;top:max(32%,calc(env(safe-area-inset-top) + 80px));max-height:calc(68% - env(safe-area-inset-bottom) - 8px);width:min(395px,calc(100% - 24px))}
+ body:not(.running):not(.inspection) .setup h1{font-size:clamp(48px,13vw,82px);line-height:.88;margin:.16em 0}
+ body:not(.running):not(.inspection) .setup h1 br{display:none}
+ body:not(.running):not(.inspection) .setup h1 i{margin-left:.08em}
+ body:not(.running):not(.inspection) .setup .intro{margin-bottom:10px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ #menu-art img{object-position:69% 58%}
+ body:not(.running):not(.inspection) .grade{background:linear-gradient(90deg,#0e0e0deb 0%,#10100fce 31%,#10101065 48%,transparent 70%)}
+}

@@ -46,6 +46,14 @@ let flip=false;
 const ctx=new Proxy(gl,{set(t,k,v){if(k==="drawingBufferColorSpace"||k==="unpackColorSpace")return true;t[k]=v;return true},get(target,key){
  const fn=target[key];
  if(typeof fn!=='function')return fn;
+ // ANGLE recycles numeric texture names immediately. WebGL always returns
+ // a new object; Three uses identity when caching binds. Without wrappers a
+ // released blur target can swallow the next PMREM allocation and black out
+ // every reflection in this offscreen fixture (not in the browser).
+ if(key==='createTexture')return ()=>({handle:fn.call(gl)});
+ if(key==='bindTexture')return (type,obj)=>fn.call(gl,type,obj?.handle??null);
+ if(key==='deleteTexture'||key==='isTexture')return obj=>fn.call(gl,obj?.handle??null);
+ if(key==='framebufferTexture2D')return (type,pt,face,obj,level)=>fn.call(gl,type,pt,face,obj?.handle??null,level);
  if(key==='createFramebuffer')return ()=>({handle:fn.call(gl)});
  if(key==='bindFramebuffer')return (type,obj)=>fn.call(gl,type,obj?.handle??null);
  if(key==='deleteFramebuffer')return obj=>fn.call(gl,obj?.handle??null);

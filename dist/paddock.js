@@ -14,8 +14,8 @@ export function makePaddock(T){
  const edge=physical(0x565b59,{roughness:.38,metalness:.43});
  const rubber=physical(0x242626,{roughness:.86});
  const cave=physical(0x2a2c2c,{roughness:.97});
- const clear=physical(0x829aaa,{roughness:.15,metalness:.45,clearcoat:1,clearcoatRoughness:.08,transparent:true,opacity:.56,depthWrite:false});
- const glassBlur=physical(0x6b7980,{roughness:.24,metalness:.44,clearcoat:.88,transparent:true,opacity:.67,depthWrite:false});
+ const clear=physical(0x526678,{roughness:.108,metalness:.72,clearcoat:1,clearcoatRoughness:.056,transparent:true,opacity:.78,depthWrite:false});
+ const glassBlur=physical(0x829199,{roughness:.14,metalness:.78,clearcoat:.88,transparent:true,opacity:.70,depthWrite:false});
  const lamp=new T.MeshBasicMaterial({color:0xd2cdbc});
  const concrete=physical(0xd4d3cf,{roughness:.84});
  concrete.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nfloat cementLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(cementLuma),.69);');};
@@ -99,7 +99,90 @@ export function makePaddock(T){
  const marker=physical(0xc49b47,{roughness:.82});
  box(.066,.006,8.8,marker,4.54,-.006,-1.7,false);
  box(.066,.006,8.8,marker,-4.63,-.006,-1.7,false);
- return {group,parts,camera:{position:[-2.95,.665,7.44],target:[0,.596,.55],fov:17.25},
-  dispose(){for(const t of used)t.dispose();for(const o of parts)o.geometry.dispose();for(const m of new Set(parts.map(o=>o.material)))m.dispose();}
+ // An open-sided service canopy, diffusers and the opposite pit wall. Keep
+ // every fixture inside a single instanced draw. Camera may orbit anywhere
+ // inside the eight-metre apron; its supports are outside that envelope.
+ const panels=[],proxy=[];
+ const emit=(list,x,y,z,w,h,d,r,g,b)=>list.push([x,y,z,w,h,d,r,g,b]);
+ function fixture(x,y,z,w,h,d,r,g,b) { emit(panels,x,y,z,w,h,d,r,g,b); }
+ const steel=[.095,.105,.115],white=[.46,.49,.51],diffuser=[5.2,5.35,5.6];
+ for(const side of [-1,1]){
+  const x=side*9.6;
+  for(const z of [-6.9,1.5,8.8]){
+   fixture(x,.285,z,.55,.57,.55,.22,.215,.19);
+   fixture(x,3.19,z,.19,5.58,.22,...steel);
+   fixture(x,2.5,z,.231,.04,.25,...white);
+   fixture(x,5.63,z,.47,.32,.33,...steel);
+  }
+  fixture(x,5.91,.75,.26,.39,16.85,...steel);
+  // Open louvres and long, narrow overhead diffusers: the bright/dark
+  // geometry appears both in the glass and on the rounded car shoulders.
+  for (let j=0;j<4;j++){
+   const a=side*(1.49+j*2.03);
+   fixture(a,6.06,.79,1.72,.076,16.24,.19,.213,.232);
+   fixture(a,5.97,.79,.88,.074,15.49,...steel);
+   for(let i=0;i<4;i++){
+    fixture(a,5.92,-5.04+3.89*i,.61,.027,3.65,...diffuser);
+   }
+  }
+ }
+ for (let i=0;i<6;i++){
+  const z=-6.95+3.19*i;
+  fixture(0,6.21,z,19.4,.30,.15,...steel);
+  fixture(0,6.07,z,19.4,.035,.23,...white);
+ }
+ // Bright pavilion mullions on a recessed, shaded gallery opposite the bays.
+ fixture(0,2.32,16.38,52,4.64,.34,.041,.05,.06);
+ fixture(0,4.66,15.44,52,.31,2.56,.26,.27,.28);
+ fixture(0,4.45,14.25,52,.18,.11,.045,.052,.064);
+ fixture(0,4.13,14.4,52,.135,.19,.54,.55,.56);
+ fixture(0,1.22,15.8,52,2.44,.71,.212,.207,.195);
+ fixture(0,1.68,15.4,52,.25,.26,.061,.064,.073);
+ fixture(0,.23,15.08,52,.46,.31,.122,.122,.117);
+ for (let i=-16;i<=16;i++){
+  const x=i*1.51;
+  fixture(x,3.4,15.44,.061,2.2,.07,...white);
+  fixture(x+.74,3.17,15.68,1.43,1.98,.14,.068,.099,.126);
+  fixture(x+.74,3.81,15.57,1.43,.31,.12,.35,.4,.46);
+  fixture(x+.74,3.31,15.54,1.44,.047,.08,...steel);
+  if(i%2===0){
+   fixture(x,2.29,14.59,.23,4.58,.24,...steel);
+   fixture(x,.46,14.51,.44,.92,.52,.262,.264,.269);
+   fixture(x,1.1,14.44,.31,.24,.32,.91,.33,.036);
+  }
+ }
+ // Skylight spill along the two open ends of the canopy.
+ for(const side of [-1,1]) {
+  fixture(17*side,.45,1,.45,.90,32,.272,.26,.238);
+  fixture(17*side,.92,1,.55,.055,32,...white);
+  fixture(17*side,1.34,1,.09,.07,32,...steel);
+  for (let z=-12;z<=16;z+=2)fixture(17*side,1.12,z,.064,.49,.064,...steel);
+ }
+ function assembly(list){
+  const geometry=new T.BoxGeometry(1,1,1),material=new T.MeshBasicMaterial({color:0xffffff});
+  const batch=new T.InstancedMesh(geometry,material,list.length);
+  const m=new T.Matrix4(),c=new T.Color();
+  list.forEach(([x,y,z,w,h,d,r,g,b],i)=>{
+   batch.setMatrixAt(i,m.makeScale(w,h,d).setPosition(x,y,z));
+   batch.setColorAt(i,c.setRGB(r,g,b));
+  });
+  batch.computeBoundingSphere();return batch;
+ }
+ const canopy=assembly(panels);group.add(canopy);parts.push(canopy);
+ // The garage is static. Convolve an analytic radiance proxy once, instead
+ // of re-rendering hundreds of garage pieces for each cube face each frame.
+ emit(proxy,0,-.155,0,75,.3,75,.159,.149,.135);
+ emit(proxy,0,2.3,stationZ-.44,49,4.6,.43,.042,.056,.064);
+ emit(proxy,0,5.42,stationZ-.29,48,1.38,.72,.45,.445,.41);
+ for(let i=-4;i<=4;i++){
+   const x=i*bay+.2;
+   emit(proxy,x-bay/2,2.5,stationZ-.28,.33,5,.85,.48,.46,.43);
+   emit(proxy,x,4.17,stationZ-.092,4.92,.095,.08,2.61,2.52,2.27);
+   for(let j=0;j<5;j++)emit(proxy,x,.31+.83*j,stationZ-.16,4.88,.062,.04,...steel);
+   for(let j=0;j<4;j++)emit(proxy,x-2.38+j*1.21,2.46,stationZ-.107,.05,4.4,.06,...white);
+ }
+ const probeParts=assembly(panels.concat(proxy));
+ return {group,parts,probeParts,camera:{position:[-2.95,.665,7.44],target:[0,.596,.55],fov:17.25},
+  dispose(){probeParts.dispose();probeParts.material.dispose();probeParts.geometry.dispose();canopy.dispose();for(const t of used)t.dispose();for(const o of parts)o.geometry.dispose();for(const m of new Set(parts.map(o=>o.material)))m.dispose();}
  };
 }

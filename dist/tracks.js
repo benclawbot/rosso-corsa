@@ -1,3 +1,4 @@
+import {shrubGeometry,grassGeometry,boulderGeometry,screeGeometry} from './track-shrub.js?v=5'
 // Original circuit layouts. Surface photos: CC0 Poly Haven, see track-credits.txt.
 export const tracks=[
  {id:"toscana",name:"Colli Rossi",place:"Tuscany · Italy",description:"A fast main straight, vineyard sweepers and a tightening double apex."},
@@ -19,11 +20,43 @@ export function makeTrack(T,id,quality='high'){
    return {x:p.x,y:0,z:p.z,tx:t.x,tz:t.z,nx:-t.z,nz:t.x,s:i*step,heading:Math.atan2(t.x,-t.z)}
  })
  const wrap=s=>(s%length+length)%length
+ // Vertical easements at the pit straight, climbing esses and crests. Distances
+ // remain plan-view metres, so existing lap and ghost timing stay compatible.
+ // Positive banking means the right edge rises. Bank transitions average over
+ // 46 m, rather than introducing a kink at each Catmull–Rom control point.
+ const profile=alpine?
+   [[0,0],[145,0],[410,10.7],[519,8.2],[754,18.7],[1054,4.6],[1201,7.1],
+    [1393,1.1],[1614,5.8],[1838,1.9],[1981,7.9],[2258,19.4],[2530,7.4],
+    [2657,9.4],[2920,0],[length,0]]:
+   [[0,0],[138,0],[310,4.8],[531,13.4],[738,6.5],[995,14.5],[1207,8.5],
+    [1382,10.7],[1556,4.1],[1709,8.8],[1882,2.3],[2158,11.9],[2390,4.4],
+    [2590,12.6],[2812,6.1],[3030,11.9],[3210,4.9],[3420,0],[length,0]]
+ const lerp=(a,b,u)=>a+(b-a)*u
+ const unit=x=>Math.min(1,Math.max(0,x))
+ const smooth=t=>t*t*(3-2*t)
+ const ramp=(a,b,x)=>smooth(unit((x-a)/(b-a)))
+ for(let i=0,j=1;i<N;i++){
+   const p=points[i],s=p.s
+   while(s>profile[j][0])j++
+   const [x,a]=profile[j-1],[y,b]=profile[j]
+   p.y=lerp(a,b,smooth((s-x)/(y-x)))
+   const left=points[(i+N-12)%N],right=points[(i+12)%N]
+   const bend=left.nx*right.tx+left.nz*right.tz
+   p.bank=-(alpine?.042:.034)*Math.tanh(1.7*bend)*ramp(98,165,Math.min(s,length-s))
+   p.curvature=(points[(i+1)%N].tx-points[(i+N-1)%N].tx)*p.nx/(2*step)
+              +(points[(i+1)%N].tz-points[(i+N-1)%N].tz)*p.nz/(2*step)
+ }
+ for(let i=0;i<N;i++){
+   const p=points[i],left=points[(i+N-1)%N],right=points[(i+1)%N]
+   p.grade=(right.y-left.y)/(2*step)
+   p.bankRate=(right.bank-left.bank)/(2*step)
+ }
  function sample(s){
    s=wrap(s)
    const f=s/step,i=Math.floor(f)%N,a=points[i],b=points[(i+1)%N],u=f-Math.floor(f)
    const dx=a.tx+(b.tx-a.tx)*u,dz=a.tz+(b.tz-a.tz)*u,m=hypot(dx,dz),tx=dx/m,tz=dz/m
-   return {x:a.x+(b.x-a.x)*u,y:0,z:a.z+(b.z-a.z)*u,s,tx,tz,nx:-tz,nz:tx,heading:Math.atan2(tx,-tz)}
+   return {x:lerp(a.x,b.x,u),y:lerp(a.y,b.y,u),z:lerp(a.z,b.z,u),s,tx,tz,nx:-tz,nz:tx,heading:Math.atan2(tx,-tz),
+     bank:lerp(a.bank,b.bank,u),grade:lerp(a.grade,b.grade,u),curvature:lerp(a.curvature,b.curvature,u),bankRate:lerp(a.bankRate,b.bankRate,u)}
  }
  // Coarse pass then exact nearest segment; no trajectory assumptions, including after a spin.
  function nearest(x,z){
@@ -43,12 +76,73 @@ export function makeTrack(T,id,quality='high'){
    p.distance=Math.sqrt(best); p.signed=p.distance*side;p.nx*=side;p.nz*=side
    return p
  }
- const result={group,roadWidth,length,points,spawn:sample(0),nearest,heightAt:()=>0,sample,barrierHalfWidth}
+ // Use the smoothly interpolated tangent, not a polygon edge, for the local
+ // uphill vector. The radius correction keeps banking continuous in a hairpin.
+ function roadFrame(x,z){
+   const q=nearest(x,z),offset=(x-q.x)*q.tx+(z-q.z)*q.tz
+   const p=sample(q.s+offset/Math.max(.42,1-q.curvature*q.signed))
+   p.d=(x-p.x)*p.nx+(z-p.z)*p.nz
+   return p
+ }
+ const heightAt=(x,z)=>{const p=roadFrame(x,z);return p.y+p.d*p.bank}
+ function slopeAt(x,z,heading){
+   const p=roadFrame(x,z),grade=(p.grade+p.bankRate*p.d)/Math.max(.42,1-p.curvature*p.d)
+   const turn=(heading??p.heading)-p.heading,c=cos(turn),s=sin(turn)
+   const pitch=Math.atan(c*grade+s*p.bank)
+   return {pitch,roll:Math.atan((c*p.bank-s*grade)*cos(pitch))}
+ }
+ const result={group,roadWidth,length,points,spawn:sample(0),nearest,heightAt,slopeAt,sample,barrierHalfWidth}
  if(typeof document==='undefined'||quality==='geometry')return result
  build()
  return result
  function build(){
- //COURSE
+ // The 3D close-up layer is spatially streamed, not generated during driving.
+ // A few fixed buffers are repopulated only after moving 5 m. An extra 15 m
+ // fading band removes the distracting ring of grass popping in at speed.
+ const detailUpdates=[]
+ let cx=Infinity,cz=Infinity
+ result.updateScenery=(x,z)=>{
+   if((x-cx)**2+(z-cz)**2<25)return
+   cx=x;cz=z
+   const s=nearest(x,z).s
+   for(const f of detailUpdates)f(x,z,s)
+ }
+ function population(name,geometry,material,capacity,radius,casts=false){
+   const instance=new T.InstancedMesh(geometry,material,capacity)
+   instance.name=name;instance.frustumCulled=false
+   instance.receiveShadow=true;instance.castShadow=casts;instance.count=0
+   instance.instanceMatrix.setUsage(T.DynamicDrawUsage)
+   instance.setColorAt(0,new T.Color(1,1,1));instance.instanceColor.setUsage(T.DynamicDrawUsage)
+   group.add(instance)
+   const bins=new Map(),bin=32,rank=[]
+   detailUpdates.push((x,z)=>{
+     rank.length=0
+     for(let i=Math.floor((x-radius)/bin);i<=Math.floor((x+radius)/bin);i++){
+       for(let j=Math.floor((z-radius)/bin);j<=Math.floor((z+radius)/bin);j++){
+         const list=bins.get(i*2048+j)
+         if(!list)continue
+         for(const p of list){
+           p.dd=(p.x-x)**2+(p.z-z)**2
+           if(p.dd<radius*radius)rank.push(p)
+         }
+       }
+     }
+     if(rank.length>capacity)rank.sort((a,b)=>a.dd-b.dd)
+     const count=instance.count=Math.min(rank.length,capacity)
+     for(let i=0;i<count;i++){
+       const p=rank[i],k=1.-ramp(.74,1.,Math.sqrt(p.dd)/radius)
+       tmp.position.set(p.x,p.y,p.z);tmp.scale.set(p.w*k,p.h*k,p.d*k)
+       tmp.rotation.set(p.rx,p.ry,p.rz,'YXZ');tmp.updateMatrix()
+       instance.setMatrixAt(i,tmp.matrix);instance.setColorAt(i,p.color)
+     }
+     instance.visible=count>0;instance.instanceMatrix.needsUpdate=true;instance.instanceColor.needsUpdate=true
+   })
+   return (x,y,z,w,h,d,rx,ry,rz,color)=>{
+     const k=Math.floor(x/bin)*2048+Math.floor(z/bin)
+     let list=bins.get(k);if(!list){list=[];bins.set(k,list)}
+     list.push({x,y,z,w,h,d,rx,ry,rz,color,dd:0})
+   }
+ }
  const add=(g,m)=>{const o=new T.Mesh(g,m);o.receiveShadow=true;group.add(o);return o}
  const paint=(color,opts={})=>new T.MeshStandardMaterial({color,roughness:.82,side:T.DoubleSide,...opts})
  const repeat=t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t}
@@ -57,16 +151,42 @@ export function makeTrack(T,id,quality='high'){
    return repeat(new T.CanvasTexture(c))
  }
  const photo=name=>repeat(new T.TextureLoader().load(new URL('track-'+name+'.jpg',import.meta.url).href))
- const grass=photo('grass'),asphalt=photo('asphalt')
+ const grass=photo('grass'),asphalt=photo('asphalt'),meadow=photo('meadow')
+ const grassEdge=paint(alpine?0xb0ddad:0xe2dba5,{map:meadow,roughness:.96})
+ grassEdge.customProgramCacheKey=()=> 'rosso-shoulder-v5'
+ grassEdge.onBeforeCompile=shader=>{
+   shader.uniforms.shoulder={value:grass}
+   shader.fragmentShader='uniform sampler2D shoulder;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+     #include <map_fragment>
+     vec3 dust=texture2D(shoulder,vMapUv*vec2(1.56,2.21)).rgb;
+     float broken=texture2D(map,vMapUv*.69).r;
+     float mixDust=1.-smoothstep(.27,.59,vMapUv.x-.53*broken);
+     diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.04,1.48,.94),dust*vec3(1.71,1.76,1.61),mixDust*.89);
+     diffuseColor.rgb*=1.-.42*smoothstep(.78,1.36,vMapUv.x);
+   `)
+ }
  const darken=opacity=>new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,color:0x121617,opacity})
  // Ribbons always share the collision spline. Width is measured normal to its tangent.
- function ribbon(a,b,ya,yb,mat,tile=4,across=1,skip=1){
+ function ribbon(a,b,ya,yb,mat,tile=4,across=1,skip=1,apexSide=0){
    const xyz=[],uv=[],idx=[]
+   let lastWidth=0
    for(let j=0;j<=Math.ceil(N/skip);j++){
      const i=Math.min(j*skip,N),p=points[i%N],k=j*2
-     for(const [d,h] of [[a,ya],[b,yb]])xyz.push(p.x+p.nx*d,h,p.z+p.nz*d)
+     // Painted paving is restricted to real apexes and corner exits.
+     // A six-metre taper keeps the ends planar and clear of the verge.
+     let width=1
+     if(apexSide){
+       const inside=apexSide*p.curvature
+       const exit=-apexSide*points[(i+N-15)%N].curvature
+       width=ramp(.0025,.0065,Math.max(inside,exit*.74))
+     }
+     for(const [u,h] of [[a,ya],[b,yb]]){
+       const d=apexSide?apexSide*(6.48+(Math.abs(u)-6.48)*width):u
+       xyz.push(p.x+p.nx*d,p.y+d*p.bank+(apexSide?h*width:h),p.z+p.nz*d)
+     }
      uv.push(0,Math.round(length/tile)*i/N,across,Math.round(length/tile)*i/N)
-     if(j)idx.push(k-2,k-1,k,k,k-1,k+1)
+     if(j&&(!apexSide||width>0||lastWidth>0))idx.push(k-2,k-1,k,k,k-1,k+1)
+     lastWidth=width
    }
    const g=new T.BufferGeometry()
    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
@@ -94,7 +214,7 @@ export function makeTrack(T,id,quality='high'){
      c.fillRect(rand()>.5?edge:512-edge,rand()*1024,.55+rand()*1.1,rand()*2)
    }
  })
- tarmac.customProgramCacheKey=()=> 'rosso-asphalt-v2'
+ tarmac.customProgramCacheKey=()=> 'rosso-asphalt-v5'
  tarmac.onBeforeCompile=shader=>{
    shader.uniforms.rubberMap={value:patch}
    shader.vertexShader='attribute vec2 lineInfo; varying vec2 vLineInfo;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLineInfo=lineInfo;')
@@ -102,15 +222,28 @@ export function makeTrack(T,id,quality='high'){
      #include <map_fragment>
      float metres=(vMapUv.x-1.5)*4.36667;
      float lane=abs(metres-vLineInfo.x);
-     float wear=1.-smoothstep(.08,.62,abs(lane-.81));
-     float rubber=(.16+.27*vLineInfo.y)*wear+.14*(1.-smoothstep(1.0,2.45,lane));
+     float dist=vMapUv.y*4.40;
+     float band=abs(lane-.81);
+     float wear=.42*(1.-smoothstep(.082,.19,band))+.58*(1.-smoothstep(.09,.77,band));
+     float shoulder=smoothstep(4.15,6.44,abs(metres));
+     float rubber=(.10+.33*vLineInfo.y)*wear+.13*(1.-smoothstep(.54,2.45,lane));
+     float lock=abs(abs(metres-vLineInfo.x*.68+.77*sin(dist*.052)+.53)-.82);
+     float braking=smoothstep(.51,.98,sin(dist*.128)*.49+.53)*vLineInfo.y;
+     rubber+=.28*braking*(1.-smoothstep(.065,.171,lock));
      vec2 streakUV=vec2(vMapUv.x/3.,vMapUv.y*.156);
      float marks=texture2D(rubberMap,streakUV).r;
      vec3 grain=texture2D(map,vMapUv*vec2(3.7,3.73)).rgb;
-     float joint=1.-smoothstep(.012,.049,abs(abs(metres)-2.17));
+     float joint=1.-smoothstep(.015,.061,abs(abs(metres)-2.17+.021*sin(dist*1.02)));
+     float drains=texture2D(map,vMapUv*vec2(.51,.11)+vec2(.2,.7)).g;
+     float aggregate=clamp((grain.g-.031)*5.1,-.08,.29);
+     float zone=sin(dist*.117+.53*sin(dist*.29))*.5+.5;
      diffuseColor.rgb=mix(diffuseColor.rgb,grain,.29)*(1.-rubber)*(1.-.23*joint)*marks;
-     diffuseColor.rgb=diffuseColor.rgb*vec3(1.58,1.82,1.97)+vec3(.013,.015,.017);
-     diffuseColor.rgb*=1.+.15*smoothstep(4.25,6.5,abs(metres));
+     diffuseColor.rgb=diffuseColor.rgb*vec3(1.72,2.,2.16)+vec3(.005,.006,.007);
+     diffuseColor.rgb*=.83+.104*zone+clamp(drains*2.5,.02,.29)+aggregate*.39;
+     diffuseColor.rgb*=1.+shoulder*(vec3(.22,.16,.078)+aggregate);
+     // Marbles bank up off the racing line in the outside third of bends.
+     float marble=smoothstep(.13,.56,(1.-marks)*1.3+aggregate*.47);
+     diffuseColor.rgb*=1.-.41*marble*shoulder;
    `).replace('#include <roughnessmap_fragment>',`
      #include <roughnessmap_fragment>
      roughnessFactor=clamp(roughnessFactor-.29*rubber+.06*(marks-.94),.52,.93);
@@ -155,10 +288,11 @@ export function makeTrack(T,id,quality='high'){
  }
  function local(s,d){
    const p=sample(s)
-   return [p.x+d*p.nx,p.z+d*p.nz,p.heading]
+   return [p.x+d*p.nx,p.z+d*p.nz,p.heading,p.y+p.bank*d,p]
  }
  function mark(s,d,y,w,h,l,color,g=box){
-   const [x,z,r]=local(s,d);block(x,y,z,w,h,l,color,r,0,g)
+   const [x,z,r,base,p]=local(s,d)
+   block(x,y+base,z,w,h,l,color,r,h<.04?Math.atan(p.grade):0,g)
  }
  // Two extruded W-beams. Shared cross sections keep the face of the steel at
  // exactly ten metres; UVs run along each rolled edge, not across the profile.
@@ -183,12 +317,12 @@ export function makeTrack(T,id,quality='high'){
  function beam(side){
    const xyz=[],uv=[],idx=[]
    const profile=[[10.105,.00],[10,.074],[10,.111],[10.106,.18],[10,.25],[10,.29],[10.115,.37]]
-   const n=profile.length,sections=Math.ceil(N/3)
+   const n=profile.length,sections=Math.ceil(N/2)
    for(let j=0;j<=sections;j++){
      const p=sample(length*j/sections)
      for(let band=0;band<2;band++)for(let k=0;k<n;k++){
        const [d,y]=profile[k],m=xyz.length/3,b=m-2*n
-       xyz.push(p.x+side*p.nx*d,.121+y+band*.377,p.z+side*p.nz*d)
+       xyz.push(p.x+side*p.nx*d,p.y+p.bank*side*d+.121+y+band*.377,p.z+side*p.nz*d)
        uv.push(j/sections*Math.round(length/5.9),y/.37)
        if(j&&k)idx.push(b-1,b,m-1,m-1,b,m)
      }
@@ -196,13 +330,23 @@ export function makeTrack(T,id,quality='high'){
    const g=new T.BufferGeometry()
    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-   g.setIndex(idx);g.computeVertexNormals();add(g,steel)
+   // Only the roll-formed near faces need the full W profile. Backing,
+   // cap and the actual collision spline remain continuous all round.
+   const stride=12*(n-1),span=Math.ceil((high?255:174)*sections/length)
+   g.setIndex(idx.concat(idx.slice(0,span*2*stride)))
+   g.computeVertexNormals()
+   detailUpdates.push((x,z,s)=>{
+     const start=(Math.floor(s*sections/length)-span+sections)%sections
+     g.setDrawRange(start*stride,span*2*stride)
+   })
+   add(g,steel)
  }
  for(const side of [-1,1]){
    ribbon(side*6.19,side*6.37,.008,.008,paint(0xfaf8e6))
-   ribbon(side*6.48,side*7.45,.008,.066,paint(0xffffff,{map:kerb}),5)
-   ribbon(side*7.45,side*7.7,.065,-.025,paint(alpine?0x88acb8:0x33715b))
-   ribbon(side*9.3,side*10.5,-.013,-.013,darken(.32),4,1,2)
+   ribbon(side*6.48,side*7.45,.008,.066,paint(0xffffff,{map:kerb,roughness:.76}),5,1,1,side)
+   ribbon(side*7.45,side*7.7,.065,-.025,paint(alpine?0x88acb8:0x33715b),4,1,1,side)
+   ribbon(side*6.41,side*11.55,-.041,-.039,grassEdge,3.18,1.62)
+   ribbon(side*9.3,side*10.5,-.013,-.013,darken(.32),4,1,1)
    beam(side)
    ribbon(side*10.135,side*10.135,.11,.87,paint(0x373f40),4,1,3)
    ribbon(side*10.1,side*10.31,.867,.872,paint(0x5b6262,{metalness:.59,roughness:.48}),4,1,3)
@@ -219,39 +363,137 @@ export function makeTrack(T,id,quality='high'){
    for(const side of [-1,1])mark(s-.65,d+1.3*side,.011,.1,.01,1.3,0xfffced)
  }
  for(let i=0;i<32;i++)for(let j=0;j<3;j++)mark(0+j*.375,(i-15.5)*.375,.012,.375,.01,.375,(i+j)%2?0x202226:0xfffdf4)
- // Terrain has a flat shoulder, then rises to ridgelines behind the trees.
- const land=(x,z,d)=>{
-   if(d<32)return -.025
-   const h=sin(.023*x+.007*z)*.16+sin(.037*z)*.12+cos(.009*z-.015*x)*.26+.51
+ // Earthworks. The driveable verge is a continuous swept surface. Outside it
+ // the road cuts through an irregular bank, then into the ungraded hillside.
+ // The mountain lake stays horizontal, not projected onto the road spline.
+ const stone=photo('stone')
+ const noise=(x,z)=>sin(.051*x+.078*z+sin(z*.12))*.5+cos(.101*x-.065*z)*.33+sin(.34*x+.17*z)*.17
+ function land(x,z,q=nearest(x,z)){
+   const d=q.distance,n=noise(x,z),e=q.y+q.bank*Math.sign(q.signed)*Math.min(d,11)
+   const ridge=sin(.023*x+.007*z)*.16+sin(.037*z)*.12+cos(.009*z-.015*x)*.26+.51
+   const west=alpine?ramp(-5,-38,x):0
+   const farm=(1-ramp(28,41,x))*ramp(0,10,x)*(1-ramp(90,137,Math.abs(z+22)))
+   const raw=Math.max(.01,ridge+.11*n)*Math.min(d,180)*(alpine?.293:.163)+
+      (alpine?4:2)+n*(alpine?2.6:1.4)
+   const rise=unit(.55+sin(.017*q.s+.7)*.29+cos(.048*q.s)*.21+sin(.082*q.s)*.13+.34*n)
+   const cut=(alpine?8.95:5.26)*rise*(1-farm)*(1-west)
+   // The bed sits below the centre and just under the edge of the swept
+   // gravel. Only the slope beyond the Armco may rise above the roadway.
+   const margin=.30+.13*Math.abs(q.bank)*d
+   const fill=e-margin+ramp(9.2,13.7,d)*(.36+.095*n)+cut*ramp(10.8,alpine?23:27,d)
+   let y=lerp(fill,raw,ramp(24,alpine?49:62,d))
    if(alpine){
      const bank=-36+7*sin(.023*z)+3*sin(.069*z)+1.4*sin(.124*z)
-     const offshore=Math.min(d-32,bank-x+5)
-     if(offshore>0)return -.025-Math.min(11,offshore*.084)
-     return -.025+Math.max(0,h)*Math.min(d-32,165)*.143
+     const border=1-ramp(bank-5,bank+7,x)
+     const floor=-.46-Math.min(12,Math.max(0,bank-x)*.1)
+     y=lerp(y,floor,border*ramp(13,24,d))
    }
-   return -.025+Math.max(0,h)*Math.min(d-32,152)*.085
+   return y
  }
- const grid=high?168:118,ground=new T.PlaneGeometry(1760,1760,grid,grid).rotateX(-pi/2).translate(300,0,0)
- const pts=ground.attributes.position,col=[]
- for(let i=0;i<pts.count;i++){
-   const x=pts.getX(i),z=pts.getZ(i),d=nearest(x,z).distance
-   pts.setY(i,land(x,z,d));ground.attributes.uv.setXY(i,x/10,z/10)
-   const a=.72+.17*sin(.064*x+.081*z+.68*cos(x*.092))+.115*sin(z*.119-x*.034)+.14*rand()
-   col.push(a*(alpine?.97:1.21),a*(alpine?1.52:1.49),a*(alpine?1.5:1.17))
+ // Quadtree patch grid with stitched mid-edges. Fine detail follows the
+ // *entire* track rather than spending most triangles in the distant hills.
+ const grid=high?1024:512,dx=1760/grid,coords=[],ids=new Map(),uv=[],col=[],idx=[],cells=[]
+ const lookup=new Uint32Array(grid*grid)
+ const key=(i,j)=>i+(grid+1)*j
+ const px=i=>i*dx-580,pz=j=>j*dx-880
+ function vertex(i,j){
+   const address=key(i,j)
+   if(ids.has(address))return ids.get(address)
+   const x=px(i),z=pz(j),q=nearest(x,z),y=land(x,z,q)
+   const k=coords.length/3
+   ids.set(address,k);coords.push(x,y,z);uv.push(x*.103,z*.103)
+   const m=.68+.29*noise(x,z)+.16*sin(.015*x+.07*z)+.086*cos(x*.31-z*.7)
+   col.push(m*(alpine?.56:.99),m*(alpine?1.31:1.33),m*(alpine?.96:.72))
+   return k
  }
- ground.setAttribute('color',new T.Float32BufferAttribute(col,3));ground.computeVertexNormals()
- const meadow=photo('meadow'),stone=photo('stone')
+ function split(i,j,w){
+   const x=px(i+w/2),z=pz(j+w/2),d=nearest(x,z).distance,h=w/2
+   const r=w*dx
+   if(w>1&&d<r*.71+(r>26?108:r>13?48:r>6?23:14)){
+     split(i,j,h);split(i+h,j,h);split(i,j+h,h);split(i+h,j+h,h)
+     return
+   }
+   vertex(i,j);vertex(i+w,j);vertex(i,j+w);vertex(i+w,j+w)
+   for(let v=j;v<j+w;v++)lookup.fill(cells.length,v*grid+i,v*grid+i+w)
+   cells.push({i,j,w})
+ }
+ const baseSize=grid/64
+ for(let i=0;i<grid;i+=baseSize)for(let j=0;j<grid;j+=baseSize)split(i,j,baseSize)
+ for(const cell of cells){
+   const {i,j,w}=cell,ring=[]
+   for(const [u,v,di,dj] of [[i,j,0,1],[i,j+w,1,0],[i+w,j+w,0,-1],[i+w,j,-1,0]]){
+     for(let a=0;a<w;a++){
+       const c=ids.get(key(u+a*di,v+a*dj))
+       if(c!==undefined)ring.push(c)
+     }
+   }
+   cell.a=idx.length
+   if(ring.length===4)idx.push(ring[0],ring[1],ring[3],ring[1],ring[2],ring[3])
+   else {
+     const c=vertex(i+w/2,j+w/2)
+     for(let n=0;n<ring.length;n++)idx.push(c,ring[n],ring[(n+1)%ring.length])
+   }
+   cell.b=idx.length
+ }
+ const ground=new T.BufferGeometry()
+ ground.setIndex(idx)
+ ground.setAttribute('position',new T.Float32BufferAttribute(coords,3))
+ ground.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ ground.setAttribute('color',new T.Float32BufferAttribute(col,3))
+ ground.computeVertexNormals()
+ // Exact barycentric sampling prevents a hovering root or sunk cliff at a
+ // terrain LOD boundary. Also used by the volume-scattered near field.
+ function soilAt(x,z){
+   const i=Math.floor((x+580)/dx),j=Math.floor((z+880)/dx)
+   if(i<0||j<0||i>=grid||j>=grid)return -99
+   const c=cells[lookup[i+j*grid]]
+   for(let k=c.a;k<c.b;k+=3){
+     const a=idx[k]*3,b=idx[k+1]*3,e=idx[k+2]*3
+     const u=x-coords[a],v=z-coords[a+2]
+     const bx=coords[b]-coords[a],bz=coords[b+2]-coords[a+2],cx=coords[e]-coords[a],cz=coords[e+2]-coords[a+2]
+     const den=bx*cz-bz*cx,m=(u*cz-v*cx)/den,n=(v*bx-u*bz)/den
+     if(m>=-1e-6&&n>=-1e-6&&m+n<=1.000001)return coords[a+1]*(1-m-n)+coords[b+1]*m+coords[e+1]*n
+   }
+   return land(x,z)
+ }
+ // Canopy and contact shadows are baked into one course-local mask at build.
+ // The small dynamic shadow camera only covers the area around the vehicle.
+ const shadeMask=canvas(1024,1024,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h)})
+ const shadeCtx=shadeMask.image.getContext('2d')
+ shadeMask.anisotropy=2;shadeMask.colorSpace=T.NoColorSpace
+ const blob=document.createElement('canvas');blob.width=64;blob.height=64
+ const bc=blob.getContext('2d'),g=bc.createRadialGradient(32,32,0,32,32,32)
+ g.addColorStop(0,'#000e');g.addColorStop(.45,'#000a');g.addColorStop(1,'#0000')
+ bc.fillStyle=g;bc.fillRect(0,0,64,64)
+ const su=alpine?-.61:.676,sv=alpine?.66:-.732
+ function canopy(x,z,r,h,k){
+   const f=1024/1360
+   shadeCtx.globalAlpha=k
+   shadeCtx.drawImage(blob,(x+380+su*h-r)*f,(z+680+sv*h-r)*f,2*r*f,2*r*f)
+ }
  const turf=paint(0xffffff,{map:meadow,vertexColors:true})
- turf.customProgramCacheKey=()=> 'rosso-turf-v2'
+ turf.customProgramCacheKey=()=> 'rosso-turf-v5'
  turf.onBeforeCompile=shader=>{
    shader.uniforms.lichen={value:grass}
-   shader.fragmentShader='uniform sampler2D lichen;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.uniforms.shale={value:stone}
+   shader.uniforms.canopyMap={value:shadeMask}
+   shader.vertexShader='varying vec3 soilPos;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nsoilPos=position;')
+   shader.fragmentShader='varying vec3 soilPos;uniform sampler2D lichen,shale,canopyMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
      #include <map_fragment>
-     vec3 moss=texture2D(lichen,vMapUv*2.82).rgb;
-     float patchiness=texture2D(lichen,vMapUv*.19).g;
-     diffuseColor.rgb=mix(diffuseColor.rgb,moss,smoothstep(.02,.23,patchiness)*.68+.15);
-     float dried=smoothstep(.025,.24,texture2D(map,vMapUv*.247+vec2(.45,.91)).r);
-     diffuseColor.rgb*=mix(vec3(.78,1.,.95),vec3(1.36,1.12,.85),dried);
+     vec2 p=soilPos.xz;
+     vec3 moss=texture2D(lichen,vMapUv*2.41).rgb;
+     vec3 rough=texture2D(lichen,vMapUv*.26).rgb;
+     float grit=smoothstep(.018,.23,rough.g);
+     float light=texture2D(canopyMap,clamp((p*vec2(1.,-1.)+vec2(380.,680.))/1360.,.001,.999)).r;
+     vec3 grassy=mix(diffuseColor.rgb,moss,grit*.44+.04);
+     float dry=smoothstep(.035,.20,texture2D(map,vMapUv*.204+vec2(.45,.91)).r);
+     grassy*=mix(vec3(.76,.98,.84),vec3(1.44,1.17,.82),dry);
+     // Project texture along steep faces, transitioning through broken turf.
+     vec3 fn=abs(normalize(cross(dFdx(soilPos),dFdy(soilPos))));
+     float stony=smoothstep(.11,.33,1.-fn.y+.14*(grit-.43));
+     vec2 stoneUV=vec2(.124*(p.x+p.y),.19*soilPos.y+.036*(p.x-p.y));
+     vec3 rocks=texture2D(shale,stoneUV).rgb*vec3(.74,.71,.67);
+     diffuseColor.rgb=mix(grassy,rocks,stony)*(.26+.74*light);
    `)
  }
  add(ground,turf)
@@ -265,7 +507,12 @@ export function makeTrack(T,id,quality='high'){
        float azimuth=atan(ray.x,-ray.z)*.1591549431;
        float elevation=asin(clamp(ray.y,-1.,1.));
        float v=clamp(${alpine?'.057+elevation*(.551+.031*elevation)':'.012+elevation*(.36+.175*elevation)'},.009,.9995);
-       return texture2D(panorama,vec2(${alpine?'.482':'.249'}+azimuth,v)).rgb;
+       // Unwrap azimuth derivatives. Otherwise the mip chain reads a stripe
+       // of average sky colour where the angle flips from +pi to -pi.
+       vec2 uv=vec2(${alpine?'.482':'.249'}+azimuth,v);
+       vec2 dx=dFdx(uv),dy=dFdy(uv);
+       dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
+       return textureGrad(panorama,uv,dx,dy).rgb;
      }
    `
    const shared={panorama:{value:null},ready:{value:0}}
@@ -303,7 +550,7 @@ export function makeTrack(T,id,quality='high'){
    const cells=[]
    for(let i=0;i<ground.index.count;i+=3){
      const a=ground.index.getX(i),b=ground.index.getX(i+1),c=ground.index.getX(i+2)
-     if(Math.max(depths[a],depths[b],depths[c])>0)cells.push(a,b,c)
+     if(positions.getX(a)<-6&&Math.max(depths[a],depths[b],depths[c])>0)cells.push(a,b,c)
    }
    lakeGeometry.setIndex(cells);lakeGeometry.computeBoundingSphere()
    const water=new T.ShaderMaterial({
@@ -346,7 +593,7 @@ export function makeTrack(T,id,quality='high'){
    for(let i=0;i<count;i++){
      const z=-377+rand()*756
      let x=-112
-     while(x<24&&land(x,z,nearest(x,z).distance)<-.48)x+=.8
+     while(x<24&&soilAt(x,z)<-.48)x+=.8
      const r=.15+rand()**2*1.5
      tmp.position.set(x+rand()*5-2.5,-.44,z);tmp.scale.set(r*1.65,r*.51,r*1.14)
      tmp.rotation.set(rand()*.41,rand()*pi,rand()*.45);tmp.updateMatrix();shore.setMatrixAt(i,tmp.matrix)
@@ -359,28 +606,19 @@ export function makeTrack(T,id,quality='high'){
  const forestMap=new T.TextureLoader().load(new URL('track-forest.webp',import.meta.url).href)
  forestMap.colorSpace=T.SRGBColorSpace;forestMap.anisotropy=2
  const tiles=[[7,7,259,746],[367,7,316,746],[751,7,326,746],[1137,7,321,503],[1572,7,404,503],[7,787,576,460],[707,787,470,460],[1407,841,239,260],[1717,841,289,260],[1407,1151,154,312],[1687,1151,117,313]]
- const plants=[],soilShade=ground.attributes.color
- // Match Three's exact triangle diagonal. Sampling the analytic hill function
- // leaves cutouts hovering on slopes because the terrain grid interpolates it.
- function soilAt(x,z){
-   const u=(x+580)*grid/1760,v=(z+880)*grid/1760,i=Math.floor(u),j=Math.floor(v)
-   const a=u-i,b=v-j,k=i+j*(grid+1),p=pts.getY(k),q=pts.getY(k+1),r=pts.getY(k+grid+1),t=pts.getY(k+grid+2)
-   return a+b<1?p*(1-a-b)+q*a+r*b:t*(a+b-1)+q*(1-b)+r*(1-a)
- }
+ const plants=[]
  function plant(x,z,h,tile,light){
    const y=soilAt(x,z)
-   if(y<-.09)return
+   if(y<-.48&&alpine&&x<0)return
    const [a,b,w,k]=tiles[tile],width=h*(w/k)*(.88+rand()*.26),mirror=rand()>.5
    const tone=.67+rand()*.52
    const tint=new T.Color(light*tone*(.96+rand()*.23),light*tone*(.97+rand()*.18),light*tone*(.81+rand()*.18))
    const bounds=[(a+(mirror?w:0))/2048,1-(b+k)/1536,(mirror?-w:w)/2048,k/1536]
    tmp.rotation.set(0,0,0);tmp.position.set(x,y+h*.469,z);tmp.scale.set(width,h,width);tmp.updateMatrix()
    plants.push([tmp.matrix.clone(),bounds,tint])
-   if(h<3.5)return
-   // Accumulate contact darkening once on the terrain, at the tree roots.
-   const i=Math.round((x+580)*grid/1760),j=Math.round((z+880)*grid/1760),idx=i+j*(grid+1)
-   const shade=Math.max(.36,soilShade.getX(idx)*.82)
-   soilShade.setXYZ(idx,shade,Math.max(.44,soilShade.getY(idx)*.84),Math.max(.29,soilShade.getZ(idx)*.85))
+   if(h<1.05)return
+   canopy(x,z,Math.max(.55,width*.51),0,.68)
+   if(h>2)canopy(x,z,width*.83,h*.63,.64)
  }
  function grove(x,z,r,count,forceFir=false){
    for(let i=0;i<count;i++){
@@ -431,6 +669,73 @@ export function makeTrack(T,id,quality='high'){
      plant(x,z,.42+rand()**2*1.02,7+Math.floor(rand()*4),.79)
    }
  }
+ // The first 40-60 metres contain real folded branches from a simplified
+ // Poly Haven specimen. Farther away the full Cycles canopies take over.
+ const twigMap=new T.TextureLoader().load(new URL('track-shrub.webp',import.meta.url).href)
+ twigMap.colorSpace=T.SRGBColorSpace;twigMap.anisotropy=2
+ const shrub=population('Near-field shrubs',shrubGeometry(T),
+   paint(0xffffff,{map:twigMap,alphaTest:.38,roughness:.97}),high?46:24,high?63:46)
+ // Vegetation is clustered at the base of the cut or on the lip. Seasonal
+ // colour is shared by a family of stems, not random for every leaf.
+ for(const side of [-1,1])for(let s=0;s<length;s+=3+rand()*11){
+   const density=.53+.27*cos(s*.057)+.24*sin(s*.009+side*1.8)+.14*cos(s*.26)
+   const [x,z]=local(s,side*(12.3+rand()*7.9))
+   if((x>0&&x<26&&z>-114&&z<65)||(alpine&&x<-22)||rand()>density+.15)continue
+   const h0=1.5+rand()*2.3,n=4+Math.floor(rand()*5)
+   for(let i=0;i<n;i++){
+     const [x,z]=local(s+rand()*8-4,side*(12+rand()**1.65*10))
+     const y=soilAt(x,z)
+     if(y<-.35)continue
+     const h=h0*(.42+rand()*.67),w=h*(.82+rand()*.59)
+     // Lower broad crowns knit distant tree trunks to their local terrain.
+     if(i<3)plant(x,z,h,rand()<.5?5:6,.71+rand()*.4)
+     else if(i===3)plant(x,z,h*.82,7+Math.floor(rand()*2),.76)
+     if(i>=4)continue
+     const k=.73+rand()*.49
+     shrub(x,y-.11,z,w,h,w,(rand()-.5)*.19,rand()*tau,(rand()-.5)*.18,new T.Color(k*.83,k*1.12,k*.71))
+     canopy(x,z,w*.59,.15,.64)
+   }
+ }
+ // Plant the ridges in blocks, protecting the water and the pit garages.
+ // Tuscan cypress avenues are deliberately separated from the deciduous groves.
+ for(const side of [-1,1])for(let s=0;s<length;s+=5.5+rand()*6.5){
+   const [x,z]=local(s,side*(16+rand()**1.8*17))
+   if((x>0&&x<31&&z>-114&&z<65)||(alpine&&x<-15))continue
+   const wall=sin(.028*s-1.5*side)+.46*cos(.061*s+.8*side)
+   if(wall<-.34)continue
+   if(alpine){
+     plant(x,z,11+rand()**.78*13,Math.floor(rand()*3),.88+rand()*.33)
+     if(wall>.3)plant(x+rand()*6-3,z+rand()*7-3,5+rand()*8,Math.floor(rand()*3),.8+rand()*.33)
+   }else{
+     plant(x,z,7+rand()*11,rand()<.31?3+Math.floor(rand()*2):5+Math.floor(rand()*2),.85+rand()*.34)
+   }
+ }
+ // Two different surveyed rock shapes, seated below the sampled hillside.
+ // A shared scan sheet lets the lichen and fracture patterns follow the mesh.
+ const lichen=photo('lichen')
+ const limestone=paint(alpine?0xc9cfd8:0xe4dac0,{map:lichen,roughness:.95})
+ const stoneAt=population('Rock cuts',boulderGeometry(T),limestone,high?78:48,high?175:134)
+ const screeAt=population('Lichen scree',screeGeometry(T),limestone,high?110:65,high?113:82)
+ for(const side of [-1,1])for(let s=0;s<length;s+=5+rand()*8){
+   const [x,z]=local(s,side*19)
+   if(x>0&&x<34&&z>-114&&z<65||alpine&&x<-19)continue
+   const cut=soilAt(x,z)-sample(s).y
+   if(cut<(alpine?1.5:1.78)||(!alpine&&sin(.036*s+side)<.35))continue
+   const n=alpine?8:4
+   for(let i=0;i<n;i++){
+     const [x,z,r]=local(s+rand()*12-6,side*(i<2?16+rand()*4:12.6+rand()**1.7*5))
+     const y=soilAt(x,z)
+     const size=i<2?1.16+cut*.49*rand()+.65*rand():.24+rand()**2*1.57
+     const h=size*(.45+rand()*.48),w=size*(.88+rand()*.38),d=size*(1.25+rand()*.52)
+     const lum=.63+rand()*.49
+     const scatter=i<2?stoneAt:screeAt
+     const gx=(soilAt(x+.7,z)-soilAt(x-.7,z))/1.4,gz=(soilAt(x,z+.7)-soilAt(x,z-.7))/1.4
+     const ry=-r+rand()*pi,rx=Math.atan(-sin(ry)*gx-cos(ry)*gz)+(rand()-.5)*.19
+     const rz=Math.atan((cos(ry)*gx-sin(ry)*gz)*cos(rx))+(rand()-.5)*.16
+     scatter(x,y-.33*h,z,w,h,d,rx,ry,rz,new T.Color(lum*.84,lum,lum*1.13))
+     if(size>.76)canopy(x,z,size*1.56,.25,.76)
+   }
+ }
  const treeGeo=new T.PlaneGeometry(1,1),regions=new Float32Array(plants.length*4)
  treeGeo.setAttribute('region',new T.InstancedBufferAttribute(regions,4))
  const leaf=new T.MeshBasicMaterial({map:forestMap,side:T.DoubleSide,alphaTest:.235})
@@ -456,23 +761,22 @@ export function makeTrack(T,id,quality='high'){
  trees.castShadow=true;trees.customDepthMaterial=depthMat
  group.add(trees)
  // Paddock: glass viewing gallery, pale fascia, shaded garages, projecting roof.
- // Tufts along the gravel seam. Single alpha-tested batch; no per-frame billboarding.
- const verge=canvas(256,128,c=>{
-   for(let i=0;i<600;i++){
-     const x=rand()*256,h=8+rand()**2*105
-     c.strokeStyle='hsl('+(53+rand()*32)+',30%,'+(14+rand()*27)+'%)'
-     c.lineWidth=1+rand()*2;c.beginPath();c.moveTo(x,128);c.lineTo(x+rand()*32-16,128-h);c.stroke()
-   }
- })
- const count=high?2900:1230
- const blades=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:verge,alphaTest:.42,side:T.DoubleSide}),count)
- for(let i=0;i<count;i++){
-   const s=rand()*length,d=(rand()>.5?1:-1)*(7.84+rand()*1.91)
-   const [x,z,r]=local(s,d),h=.043+rand()*.109
-   tmp.position.set(x,h*.5-.04,z);tmp.rotation.set(0,-r+rand()*pi,0);tmp.scale.set(rand()*.50+.15,h,1);tmp.updateMatrix()
-   blades.setMatrixAt(i,tmp.matrix)
+ // Actual folded-blade geometry with a packed diffuse and cutout map.
+ const verge=new T.TextureLoader().load(new URL('track-blade.webp',import.meta.url).href)
+ verge.colorSpace=T.SRGBColorSpace;verge.anisotropy=2
+ const bladeGeo=grassGeometry(T)
+ const blades=population('Verge grasses',bladeGeo,new T.MeshBasicMaterial({map:verge,color:new T.Color(1.89,1.76,1.46),alphaTest:.42,side:T.DoubleSide}),
+   high?1200:675,high?75:48)
+ for(const side of [-1,1])for(let s=0;s<length;s+=.57+rand()*.39){
+   const [x,z,r,y]=local(s,side*(7.82+rand()**2*2.13))
+   const k=.94+rand()*.73,h=.09+.16*rand()**1.7
+   blades(x,y-.061,z,.21+rand()*.48,h,.27,0,-r+pi*.5+(rand()-.5)*1.23,0,new T.Color(k,k,k*.79))
+   const [u,v,a,b]=local(s,side*(9.5+rand()*.42))
+   blades(u,b-.071,v,.47+rand()*.49,.24+rand()*.37,.54,0,-a+pi*.5+(rand()-.5),0,new T.Color(k,k,k*.76))
+   const [e,f,t]=local(s,side*(11.9+rand()**1.16*6.13))
+   if(e>0&&e<32&&f>-103&&f<63)continue
+   blades(e,soilAt(e,f)-.12,f,.42+rand()*.61,.36+rand()*.52,.64,0,-t+pi*.5+(rand()-.5)*1.33,0,new T.Color(k,k,k*.77))
  }
- group.add(blades)
  // Garage bay shutters, sill, translucent overhead lights, enamel bay plates.
  const frontage=canvas(1024,512,(c,w,h)=>{
    c.fillStyle='#161b21';c.fillRect(0,0,w,h)
@@ -537,11 +841,15 @@ export function makeTrack(T,id,quality='high'){
  function board(s,d,y,w,h,text,bg='#f7f5ed',fg='#151920'){
    const map=plaqueCache.get(text)??canvas(512,128,(c,W,H)=>{
      c.fillStyle=bg;c.fillRect(0,0,W,H);c.textAlign='center';c.textBaseline='middle';c.font='italic 900 104px Arial, sans-serif'
-     c.fillStyle=fg;c.fillText(text,W/2,H/2+7,W-28)
+     c.fillStyle=fg;c.strokeStyle=fg;c.lineWidth=4
+     c.strokeText(text,W/2,H/2+7,W-28);c.fillText(text,W/2,H/2+7,W-28)
+     if(!isNaN(Number(text))){
+       c.strokeStyle='#141718';c.lineWidth=6;c.strokeRect(7,7,W-14,H-14)
+     }
    })
    plaqueCache.set(text,map)
    const obj=add(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}))
-   const [x,z,r]=local(s,d);obj.rotation.y=-r;obj.position.set(x,y,z)
+   const [x,z,r,base]=local(s,d);obj.rotation.y=-r;obj.position.set(x,y+base,z)
  }
  board(-.25,0,6.4,10,2,alpine?'LAGO BIANCO':'COLLI ROSSI','#24272b','#ffffff')
  for(const side of [-1,1])for(let k=0;k<3;k++)mark(-.243,side*(6+k*1.5),6.4,1.51,1.98,.055,(alpine?[0xca2525,0xffffff,0xca2525]:[0xc01c1f,0xffffff,0x12744e])[k])
@@ -566,5 +874,6 @@ export function makeTrack(T,id,quality='high'){
    list.forEach(([m,c],i)=>{obj.setMatrixAt(i,m);obj.setColorAt(i,c)})
    obj.castShadow=true;obj.receiveShadow=true;group.add(obj)
  }
+ result.updateScenery(result.spawn.x,result.spawn.z)
  }
 }

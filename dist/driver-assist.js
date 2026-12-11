@@ -3,27 +3,64 @@
 const unit=x=>Math.max(0,Math.min(1,x||0))
 const angle=d=>Math.atan2(Math.sin(d),Math.cos(d))
 
-// Estimate safe entry speeds from heading change over road segments.
-// Work backwards with v² = entry² + 2*a*distance, reserving reaction time.
+// Speed envelopes are fixed to the asphalt, not the moving car. The previous
+// 10 m moving sample grid could miss an apex and then apply a second jab of
+// brakes. One backwards pass over two loops covers the start-line seam.
+const envelopes=new WeakMap()
+function curveLimit(track,s,lateral){
+  const delta=angle(track.sample(s+5).heading-track.sample(s-5).heading)
+  const k=Math.abs(delta)/10
+  if(k<.0001)return Infinity
+  const bank=track.sample(s).bank||0
+  return Math.max(81,(lateral-9.81*bank*Math.sign(delta))/k)
+}
+function envelope(track,easy){
+  const cache=envelopes.get(track)??{}
+  const name=easy?'easy':'sport'
+  if(cache[name])return cache[name]
+  const size=Math.ceil(track.length/2),step=track.length/size
+  const sq=new Float64Array(size),travel=new Float64Array(size)
+  for(let i=0;i<size;i++){
+    const s=i*step
+    sq[i]=curveLimit(track,s,easy?6.4:8.8)
+    // Uphill helps the driver shed speed; downhill needs more braking room.
+    const decel=(easy?4.65:6.8)+9.81*(track.sample(s).grade||0)
+    travel[i]=2*Math.max(2,decel)*step
+  }
+  for(let j=size*2-1;j>=0;j--){
+    const i=j%size
+    sq[i]=Math.min(sq[i],sq[(i+1)%size]+travel[i])
+  }
+  cache[name]={sq,size,step}
+  envelopes.set(track,cache)
+  return cache[name]
+}
 function preview(track,near,state,speed,easy){
-  if(!track?.sample || speed<8)return Infinity
+  if(!track?.sample||speed<8)return Infinity
   const here=near??track.nearest?.(state.x,state.z)
-  if(!Number.isFinite(here?.s) || here.distance>track.roadWidth*.6)return Infinity
+  if(!Number.isFinite(here?.s)||here.distance>track.roadWidth*.6)return Infinity
   if(Math.abs(angle(state.heading-here.heading))>1.15)return Infinity
-  const lateral=easy?6.4:8.8, decel=easy?5.1:6.8
-  const horizon=Math.min(600,speed*speed/(2*decel)+speed*.55+16)
-  const stride=10, reserve=speed*(easy?.37:.20)
-  let previous=track.sample(here.s-stride*.5).heading, limitSq=Infinity
-  for(let d=0;d<horizon;d+=stride){
-    const heading=track.sample(here.s+d+stride*.5).heading
-    const curvature=Math.abs(angle(heading-previous))/stride
-    previous=heading
-    if(curvature>.0001){
-      const entrySq=Math.max(9*9,lateral/curvature)
-      limitSq=Math.min(limitSq,entrySq+2*decel*Math.max(0,d-reserve))
+  const reserve=speed*(easy?.37:.20)
+  let limit=Infinity
+  if(track.length>0&&Number.isFinite(track.length)){
+    const {sq,size,step}=envelope(track,easy)
+    const f=((here.s/step)%size+size)%size
+    const interp=i=>{
+      const n=Math.floor(i),a=sq[n%size],b=sq[(n+1)%size]
+      return a===b?a:a+(b-a)*(i-n)
+    }
+    const end=f+reserve/step
+    limit=Math.min(interp(f),interp(end))
+    for(let i=Math.ceil(f);i<end;i++)limit=Math.min(limit,sq[i%size])
+  }else{
+    // Open road / test course with no known lap length.
+    const decel=easy?4.65:6.8
+    const horizon=Math.min(600,speed*speed/(2*decel)+speed*.55+16)
+    for(let d=0;d<horizon;d+=5){
+      limit=Math.min(limit,curveLimit(track,here.s+d,easy?6.4:8.8)+2*decel*Math.max(0,d-reserve))
     }
   }
-  return Math.sqrt(limitSq)
+  return Math.sqrt(limit)
 }
 
 export class DriverAssist{
@@ -43,12 +80,12 @@ export class DriverAssist{
     if(steer*this.steer<=0)this.steer=0
     if(digital&&steer){
       const rise=(easy?.22:.135)+unit(speed/48)*(easy?.19:.11)
-      this.steer=Math.sign(steer)*Math.min(Math.abs(steer),Math.abs(this.steer)+time/rise)
+      this.steer=Math.sign(steer)*Math.min(Math.abs(steer),Math.abs(this.steer)+time/rise*(1+unit(speed/12)*(easy?.24:0)))
     }else this.steer=steer
     const high=unit((speed-12)/36)
     const cornering=unit((Math.abs(state.yawRate||0)*speed-5)/5)
     const steeringLoad=Math.max(cornering,unit(state.slip))
-    const gain=1-high*(easy?.27:.11)-steeringLoad*(easy?.15:.075)
+    const gain=easy?1-.49*unit((speed-10)/31)-steeringLoad*.04:1-high*.11-steeringLoad*.075
     const throttle=unit(raw.throttle),brake=unit(raw.brake)
     // Never soften analog brake input. Optional one-button progressive
     // braking starts with immediate bite and reaches full force in 80 ms.
@@ -62,7 +99,7 @@ export class DriverAssist{
     this.autoBrake+=(demand-this.autoBrake)*(1-Math.exp(-time/.055))
     if(this.autoBrake<.005)this.autoBrake=0
     const outputBrake=Math.max(this.brake,this.autoBrake)
-    return {...raw,steer:this.steer*gain,brake:outputBrake,
+    return {...raw,stability:easy,steer:this.steer*gain,brake:outputBrake,
       throttle:outputBrake?0:this.throttle*unit(-excess/(easy?3.6:1.8))}
   }
 }
