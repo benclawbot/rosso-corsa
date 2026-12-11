@@ -2,3 +2,8 @@ Environment light: CC0 photographs from Poly Haven, converted to 512×256 RGBE f
 Tuscany: Rural Crossroads — https://polyhaven.com/a/rural_crossroads
 Alps: Kloofendal 48d Partly Cloudy — https://polyhaven.com/a/kloofendal_48d_partly_cloudy
 License: https://polyhaven.com/license
+Porto Azzurro: Fransmanshoek Hill — https://polyhaven.com/a/fransmanshoek_hill
+Forêt de Spa: Cloud Layers — https://polyhaven.com/a/cloud_layers
+Both are 512×256 linear box-filtered RGBE probes from the CC0 1K HDRs.
+Coastal rock bounce was attenuated below the horizon to match darker tarmac;
+the forest probe was yaw-aligned with the other circuit maps.

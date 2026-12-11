@@ -12,7 +12,7 @@ cd "$QA"
 npm init -y
 npm install --no-audit --no-fund node-gles-webgl2@0.5.2 @napi-rs/canvas@0.1.100
 export ANGLE_DEFAULT_PLATFORM=swiftshader
-for circuit in toscana alpi; do
+for circuit in toscana alpi costa ardennes; do
   for profile in desktop phone; do
     node render.mjs "$DIST" "$circuit" "$profile" || exit 1
   done
@@ -28,7 +28,7 @@ Validated with Node 24.24 on Linux x64, ANGLE / SwiftShader software Vulkan, 136
 From the isolated QA directory above:
 
 ```sh
-for circuit in toscana alpi; do
+for circuit in toscana alpi costa ardennes; do
   node render.mjs "$DIST" "$circuit" phone midlap || exit 1
 done
 ```
@@ -39,4 +39,12 @@ For the higher-density phone path, run `QA_DPR=1.2 node render.mjs "$DIST" tosca
 
 ## Menu, inputs and timed laps without a browser
 
-Run `node tests/visual/controls-smoke.mjs` from the project root in Node 24. This invokes the game’s actual input and dynamics modules with scripted key, pointer and tilt events, and completes a timed lap on each track. Test records and ghosts use temporary in-memory storage. It does not exercise actual mobile motion sensors or haptics.
+Run `node tests/visual/controls-smoke.mjs` from the project root in Node 24. This invokes the game’s actual input and dynamics modules with scripted key, pointer and tilt events, and completes a timed lap on all four tracks. Test records and ghosts use temporary in-memory storage. It does not exercise actual mobile motion sensors or haptics.
+
+## Cockpit stabilization and full-lock views
+
+Run `node tests/visual/cockpit-smoke.mjs` from the project root to exercise the actual first-person camera and check wheel projection, eye mounting, banking and contact across all circuits at 30, 60 and 120 Hz. This is not a physical-device frame-rate test.
+
+The native renderer also accepts a `cockpit` suite. For example, `QA_DPR=1.2 node render.mjs "$DIST" costa phone cockpit` captures a left-lock, centered and right-lock view at 43% lap to inspect the driver's sleeves and grip.
+
+The `scenic` suite captures one selected landmark approach per circuit. Set `QA_FRACTION` to a value from 0 up to (but not including) 1 to inspect another point.

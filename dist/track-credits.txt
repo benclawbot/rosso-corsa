@@ -32,3 +32,13 @@ https://polyhaven.com/a/rock_moss_set_01 (track-lichen.jpg), plus geometry
 and RGBA data (track-blade.webp) for a tuft by Rico Cilliers from
 https://polyhaven.com/a/grass_bermuda_01. Both CC0 1.0; simplified and
 packed in Blender for the game's distance-dependent vegetation layer.
+
+Build 06: two original, fictional circuit layouts. Terrain, shoreline, water,
+markings and marinas are original scenery, not replicas of real race tracks.
+track-costa.jpg — Fransmanshoek Hill, Poly Haven.
+https://polyhaven.com/a/fransmanshoek_hill
+track-ardennes.jpg — Cloud Layers, Poly Haven.
+https://polyhaven.com/a/cloud_layers
+Both use 4096×1024 upper hemispheres of CC0 tonemapped panoramas.
+The corresponding HDR light probe credits are in light/credits.txt.
+License: https://polyhaven.com/license

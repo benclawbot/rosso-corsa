@@ -8,7 +8,7 @@ test('RGBE maps preserve extended luminance, flip texture coordinates and reject
  assert(d[1]>1&&d[1]<1.01);assert.equal(d[4],4);
  assert.throws(()=>decodeRGBE(rgba,4,4));
 });
-for (const name of ['tuscany','alpine']){
+for (const name of ['tuscany','alpine','costa','ardennes']){
  test(name+' exposure map has finite sky, distinct ground and unclipped ambient values',()=>{
   const d=decodeRGBE(readFileSync(new URL('../dist/light/'+name+'.rgbe',import.meta.url)));
   let peak=0,sky=0,ground=0;

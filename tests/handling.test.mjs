@@ -27,11 +27,13 @@ test('Road grade acts on a rolling car; crossfall pulls downhill; the foot brake
   assert.ok(coast(0,.035).x<-.1&&coast(0,-.035).x>.1);
   assert.equal(coast(-.065,.03,1).speed,0);
 });
-test('Stability aid only dissipates excess rotation in Assisted; it cannot steer to a target',()=>{
+test('Stability braking requires both Assisted mode and explicit corner assist; it cannot steer to a target',()=>{
   const driver=new DriverAssist(),state={speed:36};
   assert.equal(driver.update(dt,{},state,null,'sport').stability,false);
   assert.equal(driver.update(dt,{},state,null,'sim').stability,undefined);
-  const control=driver.update(dt,{},state,null,'easy');
+  assert.equal(driver.update(dt,{},state,null,'easy').stability,false);
+  assert.equal(driver.update(dt,{cornerAssist:true},state,null,'sport').stability,false);
+  const control=driver.update(dt,{cornerAssist:true},state,null,'easy');
   assert.equal(control.stability,true);assert.equal(control.steer,0);
   function upset(stability,yawRate){
     const car=new CarPhysics();Object.assign(car,{speed:36,vz:-36,yawRate});
@@ -78,7 +80,7 @@ for(const {id} of tracks){
         next=digital?(Math.abs(error)<.022?0:Math.sign(error)):Math.max(-1,Math.min(1,4.8*error));
       }
       if(i%12===10)steer=next;
-      const input=driver.update(dt,{steer,throttle:1,brake:0,automatic:true,ABS:true,TC:true,digitalSteer:digital,digitalPedals:true},car,track,'easy',near);
+      const input=driver.update(dt,{steer,throttle:1,brake:0,automatic:true,ABS:true,TC:true,digitalSteer:digital,digitalPedals:true,cornerAssist:true},car,track,'easy',near);
       assert.ok(input.steer*steer>=0&&(!input.brake||!input.throttle));
       if(!steer)assert.equal(input.steer,0);
       car.step(dt,input,'asphalt',track.slopeAt?.(car.x,car.z,car.heading));

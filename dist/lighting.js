@@ -1,6 +1,6 @@
 // Location-independent capture lighting. Sources and transformations are recorded in light/credits.txt.
 const W=512,H=256;
-const mapFiles={toscana:'tuscany.rgbe',alpi:'alpine.rgbe'};
+const mapFiles={toscana:'tuscany.rgbe',alpi:'alpine.rgbe',costa:'costa.rgbe',ardennes:'ardennes.rgbe'};
 export function decodeRGBE(bytes,width=W,height=H){
  if(!(bytes instanceof Uint8Array)||bytes.length!==width*height*4)throw Error('Invalid environment map');
  const linear=new Float32Array(bytes.length);
@@ -16,8 +16,8 @@ export function makeLightProbes(THREE,renderer){
  const cache=new Map();
  const pmrem=new THREE.PMREMGenerator(renderer);
  function load(id){
-  if(cache.has(id))return cache.get(id);
   const file=mapFiles[id]??mapFiles.toscana;
+  if(cache.has(file))return cache.get(file);
   const pending=fetch(new URL('./light/'+file,import.meta.url)).then(async r=>{
    if(!r.ok)throw Error('Environment map unavailable');
    const linear=decodeRGBE(new Uint8Array(await r.arrayBuffer()));
@@ -27,8 +27,8 @@ export function makeLightProbes(THREE,renderer){
    tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.needsUpdate=true;
    const probe=pmrem.fromEquirectangular(tex);
    return {tex,probe};
-  }).catch(e=>{cache.delete(id);throw e;});
-  cache.set(id,pending);return pending;
+  }).catch(e=>{cache.delete(file);throw e;});
+  cache.set(file,pending);return pending;
  }
  return {load};
 }

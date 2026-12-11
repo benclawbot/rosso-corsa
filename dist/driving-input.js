@@ -27,8 +27,8 @@ export class TiltWheel{
   }
 }
 
-// Pointer capture stays on the original button. Keep independent steering and
-// pedal banks so a thumb can slide across its pair without releasing the other.
+// Each contact owns its original control until release. Steering can slide
+// across both arrows, but only a fresh press can engage the other pedal.
 export class TouchPedals{
   constructor(){this.pointers=new Map();this.buttons={};this.clear()}
   clear(){
@@ -41,16 +41,23 @@ export class TouchPedals{
     for(const b of buttons)this.buttons[b.dataset.input]=b;
     for(const b of buttons){
       const id=b.dataset.input, left=id==='left'||id==='right';
-      const first=this.buttons[left?'left':'brake'],second=this.buttons[left?'right':'throttle'];
+      const sign=id==='left'||id==='brake'?-1:1;
       b.onpointerdown=e=>{
         if(e.button!==0&&e.button!==undefined)return;
         e.preventDefault();
         b.setPointerCapture?.(e.pointerId);
-        const a=first.getBoundingClientRect(),z=second.getBoundingClientRect();
-        const p={left,id,button:b,start:e.clientX,sliding:false,
-          middle:(a.right+z.left)/2,range:Math.max(1,(z.right-a.left)/4),
-          lo:a.left-28,hi:z.right+28,top:a.top-32,bottom:a.bottom+32,
-          value:b===first?-1:1};
+        const p={left,button:b,value:sign};
+        if(left){
+          const a=this.buttons.left.getBoundingClientRect(),z=this.buttons.right.getBoundingClientRect();
+          Object.assign(p,{start:e.clientX,sliding:false,
+            middle:(a.right+z.left)/2,range:Math.max(1,(z.right-a.left)/4),
+            lo:a.left-28,hi:z.right+28,top:a.top-32,bottom:a.bottom+32});
+        }else{
+          // Allow a little thumb drift as the phone tilts. Keep the gap
+          // neutral and never transfer a captured finger to another pedal.
+          const r=b.getBoundingClientRect();
+          Object.assign(p,{lo:r.left-8,hi:r.right+8,top:r.top-18,bottom:r.bottom+18});
+        }
         this.pointers.set(e.pointerId,p);
         this.read();
       };
@@ -59,13 +66,12 @@ export class TouchPedals{
         if(!p||p.button!==b)return;
         const x=e.clientX,y=e.clientY;
         if(x<p.lo||x>p.hi||y<p.top||y>p.bottom)p.value=0;
-        else if(!p.sliding&&Math.abs(x-p.start)<6)p.value=b===first?-1:1;
+        else if(!p.left||(!p.sliding&&Math.abs(x-p.start)<6))p.value=sign;
         else{
           p.sliding=true;
           const u=clamp((x-p.middle)/p.range,-1,1);
-          // Gap is neutral. Slide within the arrows for fine steering;
-          // slide fully across the pedals to swap from gas to brake.
-          p.value=Math.abs(u)<.13?0:p.left?Math.sign(u)*(Math.abs(u)-.13)/.87:Math.sign(u);
+          // The center of the steering pad is neutral.
+          p.value=Math.abs(u)<.13?0:Math.sign(u)*(Math.abs(u)-.13)/.87;
         }
         this.read();
       };

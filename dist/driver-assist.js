@@ -87,6 +87,15 @@ export class DriverAssist{
     const steeringLoad=Math.max(cornering,unit(state.slip))
     const gain=easy?1-.49*unit((speed-10)/31)-steeringLoad*.04:1-high*.11-steeringLoad*.075
     const throttle=unit(raw.throttle),brake=unit(raw.brake)
+    // Steering assistance is independent of pedal control. Do not even
+    // sample the circuit or request a stability-brake pulse in direct mode.
+    if(raw.cornerAssist!==true){
+      this.limit=Infinity
+      this.autoBrake=0
+      this.brake=brake
+      this.throttle=brake?0:throttle
+      return {...raw,stability:false,steer:this.steer*gain,brake,throttle:this.throttle}
+    }
     // Never soften analog brake input. Optional one-button progressive
     // braking starts with immediate bite and reaches full force in 80 ms.
     this.brake=raw.digitalPedals===true&&brake===1?

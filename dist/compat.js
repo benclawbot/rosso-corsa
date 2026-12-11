@@ -9,7 +9,7 @@ export class CanvasRaceView {
   resize(w,h){let d=Math.min(devicePixelRatio||1,1.3);this.c.width=w*d;this.c.height=h*d;}
   paint(track,state,{menu,camera,id}){
     const ctx=this.g,w=this.c.width,h=this.c.height;
-    const a=id==='alpi', near=track.nearest(state.x,state.z);
+    const a=id==='alpi',coast=id==='costa',forest=id==='ardennes', near=track.nearest(state.x,state.z);
     const horizon=h*(camera===1?.48:.40),head=state.heading,ca=Math.cos(head),sa=Math.sin(head),f=w*.79;
     const rideHeight=camera===1?1.09:camera===2?.62:2.61;
     const ground=track.heightAt?.(state.x,state.z)??near.y??0;
@@ -27,10 +27,10 @@ export class CanvasRaceView {
       const r=Math.max(w/this.hero.naturalWidth,h/this.hero.naturalHeight), bw=this.hero.naturalWidth*r,bh=this.hero.naturalHeight*r;
       ctx.drawImage(this.hero,(w-bw)*(w<h?.66:.50),(h-bh)/2,bw,bh);return;
     }
-    const sky=ctx.createLinearGradient(0,0,0,horizon);sky.addColorStop(0,a?'#507da8':'#558eaf');sky.addColorStop(1,'#e9e2cd');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+    const sky=ctx.createLinearGradient(0,0,0,horizon);sky.addColorStop(0,a?'#507da8':coast?'#5a96c0':forest?'#688997':'#558eaf');sky.addColorStop(1,coast?'#d4dfe2':forest?'#d4ddcf':'#e9e2cd');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
     const camOffset=(near.x||0)*.045+(near.z||0)*.028;
     for(let row=0;row<4;row++){
-      const front=horizon+h*(.006+.022*row),height=h*((a?.147:.063)-.015*row);
+      const front=horizon+h*(.006+.022*row),height=h*((a?.147:coast?.026:forest?.09:.063)-.006*row);
       let pts=[[0,horizon+h*.08]];
       for(let i=0;i<=32;i++){
         const t=i/32,v=t*11+camOffset*.045+head*1.7+row*18.7;
@@ -39,7 +39,7 @@ export class CanvasRaceView {
       }
       pts.push([w,horizon+h*.08]);polygon(pts,(a?['#a4b8c7','#87969d','#718a8b','#627968']:['#b8bcb0','#a1a585','#838d63','#6a7951'])[row]);
     }
-    const grd=ctx.createLinearGradient(0,horizon,0,h);grd.addColorStop(0,a?'#647a59':'#727747');grd.addColorStop(1,a?'#435844':'#515a33');ctx.fillStyle=grd;ctx.fillRect(0,horizon,w,h-horizon);
+    const grd=ctx.createLinearGradient(0,horizon,0,h);grd.addColorStop(0,a?'#647a59':coast?'#6a9d9c':forest?'#56664b':'#727747');grd.addColorStop(1,a?'#435844':coast?'#65746a':forest?'#394737':'#515a33');ctx.fillStyle=grd;ctx.fillRect(0,horizon,w,h-horizon);
     const list=[];
     for(let j=-8;j<=153;j++){const q=track.sample(near.s+j*3.3),depth=(q.x-tx)*sa-(q.z-tz)*ca;list.push({q,depth});}
     const half=track.roadWidth*.5, wall=track.barrierHalfWidth??10;
@@ -57,7 +57,7 @@ export class CanvasRaceView {
         strip(p,q,side*half,side*(half+.74),mix?'#c44d3d':'#e2dcc8');
         wallFace(p,q,side*wall,.15,.87,mix?'#b9babc':'#a2a5a7');
         wallFace(p,q,side*wall,.84,1.02,'#ded9cb');
-        if(i%6===0){
+        if(i%(forest?4:coast?9:6)===0){
           const base=v(q,side*(wall+5),0),top=v(q,side*(wall+5),a?8:6);
           if(base&&top&&list[i].depth>13&&base[0]>-100&&base[0]<w+100){
             let r=(base[1]-top[1])*(a?.24:.46);

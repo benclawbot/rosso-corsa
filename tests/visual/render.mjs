@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {createCanvas,loadImage,ImageData}=require('@napi-rs/canvas');
 const [base,id='toscana',profile='desktop',suite='grid']=process.argv.slice(2);
-assert(base && ['toscana','alpi'].includes(id) && ['phone','desktop'].includes(profile));
-assert(['midlap','grid'].includes(suite));
+assert(base && ['toscana','alpi','costa','ardennes'].includes(id) && ['phone','desktop'].includes(profile));
+assert(['midlap','grid','cockpit','scenic'].includes(suite));
 const coarse=profile==='phone';
 const [clientWidth,clientHeight]=coarse?[844,390]:[1366,768];
 const ratio=Number(process.env.QA_DPR||1);
@@ -90,7 +90,7 @@ registerHooks({load(url,context,next){
  sim=new CarPhysics();model=makeCar(THREE);paddock=makePaddock(THREE);scene.add(model.root,paddock.group);
  selected=id;course(id);await probes.load('paddock');
  const render=renderer.render.bind(renderer);
- return {renderer,scene,camera,model,track,finishEnabled:!!finish,passes:0,async show(index,fraction){
+ return {renderer,scene,camera,model,track,finishEnabled:!!finish,passes:0,async show(index,fraction,steer=0){
    mode=index<0?'menu':'drive';inspection=index===-2;cameraIndex=Math.max(0,index);
    syncEnvironment();await probes.load(mode==='menu'?'paddock':id);
    if(fraction!=null){
@@ -98,7 +98,7 @@ registerHooks({load(url,context,next){
      const point=track.sample(track.length*fraction);
      sim.reset(point.x,point.z,point.heading);
      simState=sim.state??sim;
-     Object.assign(simState,{speed:25,vx:point.tx*25,vz:point.tz*25,rpm:5100,gear:2});
+     Object.assign(simState,{speed:25,vx:point.tx*25,vz:point.tz*25,rpm:5100,gear:2,steer,wheelAngle:steer*.34});
      fx?.reset();shadowKey='';wheelSpin=0;
    }
    renderer.render=()=>{};
@@ -114,10 +114,13 @@ try{
  const {run}=await import(game);
  const app=await run(id);await Promise.all(pending);
  console.log('textures',pending.length);
- const shots=suite==='midlap' ? [12,43,67].map(n=>[0,'chase-'+n,n/100]) :
+ const scenicFraction=Number(process.env.QA_FRACTION??({toscana:.13796,alpi:.26871,costa:.26835,ardennes:.5960}[id]));
+ assert(suite!=='scenic'||scenicFraction>=0&&scenicFraction<1,'Scenic fraction must be in [0,1)');
+ const shots=suite==='scenic' ? [[0,'scenic',scenicFraction]] : suite==='midlap' ? [12,43,67].map(n=>[0,'chase-'+n,n/100]) :
+   suite==='cockpit'?[-1,0,1].map((s,i)=>[1,'cockpit-'+['left-lock','center','right-lock'][i],.43,s]):
    [[-2,'paddock'],[0,'chase'],[1,'cockpit'],[2,'bumper'],[3,'rear34']];
- for(const [mode,label,fraction] of shots){
-   await app.show(mode,fraction);
+ for(const [mode,label,fraction,steer] of shots){
+   await app.show(mode,fraction,steer);
    const output=createCanvas(width,height),c=output.getContext('2d');
    const pix=new Uint8Array(width*height*4);
    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pix);

@@ -4,7 +4,7 @@
 
 **[Play in your browser](https://rosso-corsa.benclawbot.chatgpt.site/)** · Single-player time attack · Desktop and touch
 
-Take an F40-inspired, twin-turbo V8 through two original circuits. Cross the line to start the clock, keep your lap clean, then chase the ghost of your best run.
+Take an F40-inspired, twin-turbo V8 through four original circuits. Cross the line to start the clock, keep your lap clean, then chase the ghost of your best run.
 
 ## Pick a circuit
 
@@ -12,8 +12,10 @@ Take an F40-inspired, twin-turbo V8 through two original circuits. Cross the lin
 | --- | ---: | --- |
 | **Colli Rossi** · Tuscany | 3.60 km | A fast main straight, sweeping turns and a tightening double apex. Watch the grass on exit. |
 | **Lago Bianco** · Swiss Alps | 3.09 km | Lakeside sprints, tight hairpins and gravel runoff. Brake before turning in. |
+| **Porto Azzurro** · Italian Riviera | 3.51 km | Sea-cliff sweepers, an inland hairpin and a harbour sprint. |
+| **Forêt de Spa** · Belgian Ardennes | 3.79 km | A wooded climb, two descending hairpins and a blind S. |
 
-Both layouts are fictional. For a first run, try **Colli Rossi → Assisted → Automatic**. Assisted enables ABS and traction control. Sport keeps traction control but removes ABS. Unassisted switches off both.
+All four layouts are fictional. Forêt de Spa is not a recreation of Spa-Francorchamps. For a first run, try **Colli Rossi → Assisted → Automatic**. Assisted enables ABS and traction control. Sport keeps traction control but removes ABS. Unassisted switches off both.
 
 Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to a nearby point on the circuit. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them.
 
@@ -104,3 +106,17 @@ The opening screen uses new [Image Gen F40 artwork](dist/menu-f40.webp). It is a
 Run `npm test` for automated checks. The [offscreen QA instructions](tests/visual/README.md) also cover direct WebGL scenes and full timed laps with scripted controls. Physical phone frame rates and motion sensors require an on-device test.
 
 Actual game captures: [F40 inspection](docs/views/build05-f40-paddock.jpg) · [Alpine chase](docs/views/build05-alpi-chase.jpg) · [Tuscany cockpit](docs/views/build05-toscana-cockpit.jpg). All three are direct offscreen WebGL buffers at 1012×468. The release passed 61 automated tests, a timed scripted lap on each circuit, and 26 phone-size and desktop-size native renderer checks with no GL errors.
+
+## Build 06: four circuits, calmer cockpit and direct pedals
+
+- **Porto Azzurro** adds coastal sweepers, cliffs and a harbour straight. **Forêt de Spa** adds a forest climb, descending hairpins and a blind S. Both are original layouts. Colli Rossi and Lago Bianco also gain new details outside their existing racing lines.
+- First-person camera no longer bounces continuously at speed or zooms with speed. It still follows the road grade and gives a small impact cue. The new closed driver sleeves bend with the wheel instead of exposing the ends of the arms.
+- On touch, Gas and Brake are farther apart and act as independent targets. A finger sliding off a pedal releases it; it cannot switch directly to the other pedal. You can still steer and accelerate together. Deliberate braking takes priority.
+- **Auto-brake for corners** is now opt-in. The other driver aids, including ABS and traction control where available, still work. The previous aided lap times and ghosts remain in their original profile; direct-control laps use a separate best-time record.
+- The engine sound uses updated torque and intake response, shift transients, turbo release and a different cockpit/exterior mix, with kerb and circuit acoustics. Audio is still synthesized, not an F40 recording.
+
+[Listen to the 10-second Build 06 sound check](docs/audio/build06-launch.mp3). It starts outside the car, moves to the cockpit, then returns to chase.
+
+Direct game captures: [Colli Rossi](docs/views/build06-colli-rossi.jpg) · [Lago Bianco](docs/views/build06-lago-bianco.jpg) · [Porto Azzurro](docs/views/build06-porto-azzurro.jpg) · [Forêt de Spa](docs/views/build06-foret-de-spa.jpg) · [Cockpit at full lock](docs/views/build06-cockpit.jpg).
+
+Validated with 105 automated tests, a scripted full lap on each course, cockpit checks at 30/60/120 Hz and 38 native WebGL views at phone and desktop sizes. Physical phone performance was not measured. Both new routes and all capture directions are described in [the QA notes](tests/visual/README.md).

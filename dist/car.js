@@ -828,9 +828,6 @@ export function makeCar(T){
    for(let j of [-.011,-.003,.005]){
      line(cloth,Array.from({length:14},(_,i)=>palm((i-6)*.00255,j+.003*Math.cos(i*.44),.003)),.0011,steeringWheel)
    }
-   seg(grip,[s*.162,-.015,.017],[s*.19,-.154,.181],.041,steeringWheel);
-   seg(garnet,[s*.162,-.018,.019],[s*.179,-.068,.09],.043,steeringWheel);
-   seg(cloth,[s*.178,-.062,.082],[s*.179,-.066,.087],.044,steeringWheel);
  }
  const setDials=(rpm,kmh)=>[.57,rpm/10000,kmh/360,.49].forEach((v,i)=>needles[i].rotation.z=2.35-4.7*Math.min(1,Math.max(0,v)));
  setDials(950,0);
@@ -882,9 +879,96 @@ export function makeCar(T){
        }
        geo.setAttribute('color',new T.BufferAttribute(colors,3));
      }
-     let o=add(geo,m,0,0,0,parent);o.castShadow=!m.transparent;o.receiveShadow=true
+     let o=add(geo,m,0,0,0,parent);o.castShadow=!m.transparent;o.receiveShadow=true;
+     if(parent===steeringWheel&&m===rubber)o.name='driver-fingers';
    }
  }
  batch(root);batch(steeringWheel);for(let w of wheels)batch(w.spin.children[0]);
- return {root,wheels,steeringWheel,brakeLights,setDials};
+ const poseDriver=makeSleeves(T,root,steeringWheel,leather);
+ poseDriver();
+ return {root,wheels,steeringWheel,brakeLights,setDials,poseDriver};
+}
+
+// One watertight surface from inside the glove to the elbow. Changing the
+// knitted cuff, piping and suit colours on shared rings avoids interpenetrating
+// cylinders. Both arms share the same buffers and material, even while moving.
+function makeSleeves(T,root,wheel,leather){
+ const seam=0xb9b7ac,red=0x8b151b,fold=0x551118,suit=0x24252a;
+ const forearm=.31,upperArm=.276;
+ // distance from the palm, radius, fabric
+ const rings=[
+   [.006,.015,red],[.015,.026,red],[.028,.032,red],[.046,.034,red],
+   [.061,.036,red],[.066,.035,fold],[.069,.036,red],[.074,.038,red],
+   [.083,.040,red],[.084,.0405,seam],[.089,.041,seam],[.090,.041,red],
+   [.095,.0415,red],[.098,.040,fold],[.099,.037,fold],[.101,.037,suit],
+   [.107,.041,suit],[.113,.042,suit],[.117,.041,suit],[.124,.044,suit],
+   [.141,.046,suit],[.165,.049,suit],[.21,.052,suit],[.255,.051,suit],
+   [.275,.048,suit],[.294,.039,suit],[.305,.022,suit]
+ ];
+ const segments=24,vertices=[],colors=[],uv=[],indices=[];
+ const color=new T.Color();
+ for(let i=0;i<rings.length;i++){
+   const [z,r,tint]=rings[i];
+   color.setHex(tint);
+   for(let j=0;j<segments;j++){
+     const angle=j*2*Math.PI/segments;
+     const x=Math.cos(angle)*r,y=Math.sin(angle)*r*.94;
+     vertices.push(x,y,z);
+     colors.push(color.r,color.g,color.b);
+     uv.push(.5+3*x+z,.5+3*y-z);
+     const a=i*segments+j,b=i*segments+(j+1)%segments;
+     if(i)indices.push(a-segments,b-segments,a,b-segments,b,a);
+   }
+ }
+ const wrist=vertices.length/3,elbow=wrist+1,last=wrist-segments;
+ vertices.push(0,0,0,0,0,forearm);
+ colors.push(...color.setHex(red).toArray(),...color.setHex(suit).toArray());
+ uv.push(.5,.5,.5+forearm,.5-forearm);
+ for(let j=0;j<segments;j++){
+   const next=(j+1)%segments;
+   indices.push(wrist,next,j,elbow,last+j,last+next);
+ }
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+ geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ geometry.setIndex(indices);
+ geometry.computeVertexNormals();
+ const fabric=leather.clone();
+ fabric.vertexColors=true;
+ fabric.color.setHex(0xffffff);
+ fabric.side=T.FrontSide;
+ fabric.bumpScale=.00065;
+ const arms=[-1,1].map(side=>{
+   const sleeve=new T.Mesh(geometry,fabric);
+   sleeve.name=side<0?'driver-left':'driver-right';
+   sleeve.receiveShadow=true;
+   root.add(sleeve);
+   return {
+     sleeve,
+     palm:new T.Vector3(side*.163,-.012,.021),
+     shoulder:new T.Vector3(side*.193,.032,.455).add(wheel.position),
+     down:new T.Vector3(side*.4,-1,0)
+   };
+ });
+ // Two-link IK: the wrists ride the rim, the shoulders stay in the seat.
+ // Pick the elbow on the down/outward side of the two-sphere intersection.
+ // Work entirely in cabin coordinates; no per-frame vertex edits or allocations.
+ const axis=new T.Vector3(0,0,1),toSeat=new T.Vector3(),bend=new T.Vector3();
+ let lastAngle;
+ return function poseDriver(){
+   if(lastAngle===wheel.rotation.z)return;
+   lastAngle=wheel.rotation.z;
+   for(const {sleeve,palm,shoulder,down} of arms){
+     sleeve.position.copy(palm).applyQuaternion(wheel.quaternion).add(wheel.position);
+     toSeat.subVectors(shoulder,sleeve.position);
+     const d=toSeat.length();
+     toSeat.divideScalar(d);
+     const reach=(forearm*forearm-upperArm*upperArm+d*d)/(2*d);
+     const height=Math.sqrt(Math.max(0,forearm*forearm-reach*reach));
+     bend.copy(down).addScaledVector(toSeat,-down.dot(toSeat)).normalize();
+     bend.multiplyScalar(height).addScaledVector(toSeat,reach).normalize();
+     sleeve.quaternion.setFromUnitVectors(axis,bend);
+   }
+ };
 }

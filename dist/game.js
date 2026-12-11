@@ -1,18 +1,19 @@
 import * as THREE from './vendor/three.module.min.js';
-import {makeCar} from './car.js?v=5';
-import {makeTrack,tracks} from './tracks.js?v=5';
+import {makeCar} from './car.js?v=6';
+import {makeTrack,tracks} from './tracks.js?v=6';
 import {CarPhysics} from './physics.js?v=5';
-import {TiltWheel,TouchPedals} from './driving-input.js?v=5';
+import {TiltWheel,TouchPedals} from './driving-input.js?v=6';
 import {resolveGuardrails} from './guardrails.js?v=5';
-import {RaceAudio} from './audio.js?v=5';
-import {CanvasRaceView} from './compat.js?v=5';
-import {makeLightProbes} from './lighting.js';
+import {RaceAudio} from './audio.js?v=6';
+import {CanvasRaceView} from './compat.js?v=6';
+import {makeLightProbes} from './lighting.js?v=6';
 import {makeMotionFX} from './motion-fx.js';
+import {CockpitCamera} from './cockpit-camera.js?v=6';
 import {makePaddock} from './paddock.js?v=5';
-import {DriverAssist} from './driver-assist.js?v=5';
+import {DriverAssist} from './driver-assist.js?v=6';
 import {makeFinish} from './finish.js?v=5';
 import {makeVehicleSun} from './vehicle-sun.js?v=5';
-import {loadPreferences,savePreferences} from './preferences.js?v=5';
+import {lapStorageKey,loadPreferences,savePreferences} from './preferences.js?v=6';
 
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -28,6 +29,7 @@ const look=new THREE.Vector3(),want=new THREE.Vector3(),eye=new THREE.Vector3();
 const shadowCenter=new THREE.Vector3(), forward=new THREE.Vector3();
 const wheelContact=[];const tyreCenter=new THREE.Vector3();
 const levelGround={pitch:0,roll:0};
+const driverView=new CockpitCamera();
 const groundPose=new THREE.Quaternion(),gradeAngles=new THREE.Euler(0,0,0,'YXZ');
 const planeTilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
 const lightRight=new THREE.Vector3(), lightUp=new THREE.Vector3(), yAxis=new THREE.Vector3(0,1,0);
@@ -39,12 +41,14 @@ let selected=tracks[0].id, mode='menu', muted=false, cameraIndex=0, oldHeading=0
 let lastFrame=0, accumulator=0, visualClock=0, mapTime=0, hudTime=0, vShake=0, wheelSpin=0;
 let lastS=0,crossed=false,progress=0,lapStart=0,raceTime=0,invalid=false,lastLap=NaN,best=NaN,ghostRecord=[],ghostBest=[],ghostCursor=0,ghost=null,lastGhost=-1;
 let gpuMode='auto',renderRatio=1,frameEma=0,qualityStamp=0,lightRevision=0;
-let assist='easy',automatic=true,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
+let assist='easy',automatic=true,cornerAssist=false,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
 let tiltOn=false;
 const cameraNames=['Chase','Cockpit','Bumper','Rear ¾'];
 const cfg={
   toscana:{sun:[-.48,.71,.52],tint:0xffedda,sky:[.11,.25,.49],haze:[.76,.76,.67],fog:0xc0c1b5,density:.00053,env:.44,light:2.67,skyGain:.54},
   alpi:{sun:[.454,.744,-.491],tint:0xfff0df,sky:[.09,.21,.42],haze:[.68,.79,.87],fog:0xa0b9c8,density:.00048,env:.57,light:2.49,skyGain:.52},
+ costa:{sun:[-.38,.83,.37],tint:0xffefd9,sky:[.079,.265,.54],haze:[.67,.82,.88],fog:0xb6cdd1,density:.00037,env:.50,light:2.69,skyGain:.55,photoMix:.33},
+ ardennes:{sun:[.43,.81,.38],tint:0xf1f1e6,sky:[.20,.34,.46],haze:[.71,.79,.79],fog:0xb6c1bb,density:.00076,env:.55,light:2.41,skyGain:.57,photoMix:.42},
  paddock:{sun:[-.48,.67,.55],tint:0xffeed9,sky:[.12,.32,.57],haze:[.8,.81,.79],fog:0xc8d3df,density:.00032,env:.83,light:2.42,skyGain:.52}
 };
 const defaultCfg=cfg.toscana;
@@ -106,7 +110,7 @@ function daylight(id){
  pmrem.dispose();fallbackDome.geometry.dispose();fallbackDome.material.dispose();
  probes.load(id).then(data=>{
   if(revision!==lightRevision)return;
-  u.photo.value=data.tex;u.photoMix.value=1;
+  u.photo.value=data.tex;u.photoMix.value=t.photoMix??1;
   if(showroom)return;
   // Align both measured HDR probes' brightest azimuths with the circuit sun.
   scene.environmentRotation.y= .624-Math.atan2(dir.z,dir.x);
@@ -179,6 +183,7 @@ function course(id){
  if(renderer){scene.add(track.group);syncEnvironment(true);}
  const data=tracks.find(t=>t.id===id)??tracks[0];
  $('trackname').textContent=data.name.toUpperCase();
+ $('circuit-note').textContent=(track.length/1000).toFixed(2)+' km · '+data.description;
  document.querySelectorAll('#track-picker button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.track===id)));
  $('scene-note').querySelector('small').textContent='GARAGE / '+String(tracks.indexOf(data)+1).padStart(2,'0');
  document.querySelector('.eyebrow em').textContent=String(tracks.indexOf(data)+1).padStart(2,'0')+' / '+String(tracks.length).padStart(2,'0');
@@ -201,13 +206,13 @@ function toggleInspection(){
  $('inspect').setAttribute('aria-pressed',String(inspection));
  $('photo-help').hidden=!inspection;photoAngle=0;
 }
-function saveKey(){return 'rosso-corsa/v1/lap/'+selected+'/'+assist+'/'+(automatic?'auto':'manual')}
+function saveKey(){return lapStorageKey(selected,assist,automatic,cornerAssist)}
 function loadBest(){best=NaN;ghostBest=[];try{const a=JSON.parse(localStorage.getItem(saveKey()));if(Number.isFinite(a?.time)&&a.time>0){best=a.time;ghostBest=Array.isArray(a.record)?a.record:[]}}catch{}}
 function placeRaceEye(x,z,heading){
  const y=track.heightAt(x,z)||0;eye.set(x-Math.sin(heading)*5.9,y+2.22,z+Math.cos(heading)*5.9);
 }
 function reset(){
- fx?.reset();driver.reset();
+ fx?.reset();driver.reset();driverView.reset();
  const start=track.sample?.(track.length-19)??track.spawn;
  sim.reset(start.x,start.z,start.heading??track.spawn?.heading??0);simState=sim.state??sim;lastS=track.nearest(start.x,start.z).s;
  crossed=false;progress=0;lapStart=raceTime;invalid=false;lastGhost=-1;ghostRecord=[];ghostCursor=0;
@@ -220,15 +225,15 @@ function recover(){
  if(mode!=='drive')return;
  const n=track.nearest(simState.x,simState.z),q=track.sample(n.s-7);
  sim.reset(q.x,q.z,q.heading);simState=sim.state??sim;lastS=q.s;
- fx?.reset();driver.reset();shiftUp=shiftDown=false;clearControls();surface='asphalt';
+ fx?.reset();driver.reset();driverView.reset();shiftUp=shiftDown=false;clearControls();surface='asphalt';
  if(crossed){invalid=true;progress=0;setMsg('Back on track · next lap will count');}
  else setMsg('Back on track · cross the start line');
  placeRaceEye(q.x,q.z,q.heading);
  shadowKey='';drawMap();
 }
 function drive(forceRestart=false){
- const resuming=!forceRestart&&mode==='paused'&&selected===trackId&&assist===$('assists').value&&automatic===($('trans').value==='auto');
- assist=$('assists').value;automatic=$('trans').value==='auto';rememberSettings();
+ const resuming=!forceRestart&&mode==='paused'&&selected===trackId&&!raceRulesChanged();
+ assist=$('assists').value;automatic=$('trans').value==='auto';cornerAssist=checkedCornerAid();rememberSettings();
  if(!resuming){if(trackId!==selected)course(selected);raceTime=0;loadBest();reset();placeRaceEye(simState.x,simState.z,simState.heading);}
  mode='drive';$('view').textContent=cameraNames[cameraIndex];inspection=false;document.body.classList.remove('inspection');document.body.classList.add('running');$('photo-help').hidden=true;$('inspect').hidden=true;$('hud-toggle').hidden=false;syncEnvironment();
  $('setup').hidden=true;$('hud').hidden=false;$('touch').hidden=false;$('pause').hidden=false;$('drive-extra').hidden=false;$('scene-note').hidden=true;
@@ -236,9 +241,12 @@ function drive(forceRestart=false){
  $('stage').focus({preventScroll:true});audio.start?.()?.catch(()=>{});clearControls();
 }
 let trackId='';
-function rememberSettings(){savePreferences({track:selected,assists:$('assists').value,trans:$('trans').value,graphics:$('graphics').value,muted});}
+function checkedCornerAid(){return $('assists').value!=='sim'&&$('corner-aid').checked===true;}
+function raceRulesChanged(){return assist!==$('assists').value||automatic!==($('trans').value==='auto')||cornerAssist!==checkedCornerAid();}
+function rememberSettings(){savePreferences({track:selected,assists:$('assists').value,trans:$('trans').value,graphics:$('graphics').value,cornerAssist:$('corner-aid').checked,muted});}
 function syncRaceButton(){
- const changed=assist!==$('assists').value||automatic!==($('trans').value==='auto');
+ const changed=raceRulesChanged();
+ $('corner-aid').disabled=$('assists').value==='sim';
  $('drive').textContent=mode==='paused'&&!changed?'Resume race':'Start time attack';
  $('restart').hidden=mode!=='paused'||changed;
  $('paused-title').hidden=mode!=='paused';
@@ -265,7 +273,7 @@ function controls(dt){
  const brake=Number(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space')||touch.brake);
  const throttle=brake?0:Number(keys.has('ArrowUp')||keys.has('KeyW')||touch.throttle);
  const digitalSteer=left||right||(touch.steering?touch.digital:!tiltOn);
- return {steer,throttle,brake,shiftUp,shiftDown,automatic,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
+ return {steer,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
 }
 function frameInput(){
  window.addEventListener('keydown',e=>{
@@ -295,7 +303,7 @@ function frameInput(){
  $('sound').onclick=()=>{muted=!muted;syncSound();rememberSettings();if(!muted)audio.start?.()?.catch(()=>{});};
  $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await $('stage').requestFullscreen?.();if(coarse)try{await screen.orientation?.lock?.('landscape')}catch{}}}catch{}};
  $('graphics').onchange=()=>{applyGpuMode($('graphics').value);rememberSettings();};
- for(const field of ['assists','trans'])$(field).onchange=()=>{syncRaceButton();rememberSettings();};
+ for(const field of ['assists','trans','corner-aid'])$(field).onchange=()=>{syncRaceButton();rememberSettings();};
  $('guide').onclick=()=>$('controls-guide').showModal();
  $('restart').onclick=()=>drive(true);
  $('inspect').onclick=toggleInspection;
@@ -325,7 +333,7 @@ function dynamics(dt){
  const s=sim.state??sim;raceTime+=dt;
  const near=track.nearest(s.x,s.z), half=track.roadWidth*.5;
  const d=Math.abs(near.signed??near.distance??0);
- surface=d<half-.35?'asphalt':d<half+1.15?'kerb':(selected==='alpi'?'gravel':'grass');
+ surface=d<half-.35?'asphalt':d<half+1.15?'kerb':(selected==='alpi'||selected==='costa'?'gravel':'grass');
  const input=driver.update(dt,controls(dt),s,track,assist,near);
  sim.step(dt,input,surface,track.slopeAt?.(s.x,s.z,s.heading));shiftUp=false;shiftDown=false;
  simState=sim.state??sim;
@@ -398,13 +406,18 @@ function visual(dt){
  const garage=mode==='menu',y=garage?0:track.heightAt(s.x,s.z)||0;
  if(!garage)track.updateScenery?.(s.x,s.z);
  const grade=garage?levelGround:(track.slopeAt?.(s.x,s.z,s.heading)??levelGround);
+ const cockpit=!garage&&cameraIndex===1;
+ if(cockpit)driverView.update(mode==='drive'?dt:0,grade,pitch,roll,s.impact);
+ else if(driverView.ready)driverView.reset();
  root.position.set(garage?0:s.x,y+.005,garage?0:s.z);
- root.rotation.set(garage?0:pitch+grade.pitch,garage?0:-s.heading,garage?0:roll+grade.roll,'YXZ');
+ if(cockpit)root.rotation.set(driverView.pitch,-s.heading,driverView.roll,'YXZ');
+ else root.rotation.set(garage?0:pitch+grade.pitch,garage?0:-s.heading,garage?0:roll+grade.roll,'YXZ');
  forward.set(Math.sin(s.heading),Math.tan(grade.pitch),-Math.cos(s.heading));
  const sp=(s.speed||0)*(Math.sign(s.vx*forward.x+s.vz*forward.z)||1);
  wheelSpin-=sp*dt/.325;
  for(const w of model.wheels??[]){if(w.front&&w.steer)w.steer.rotation.y=-(s.wheelAngle??s.steer*.47);if(w.spin)w.spin.rotation.x=wheelSpin;}
  if(model.steeringWheel)model.steeringWheel.rotation.z=-(s.steer||0)*1.45;
+ model.poseDriver?.();
  if(model.brakeLights)model.brakeLights.emissiveIntensity=s.brake>.2?2.2:.075;
  model.setDials?.(s.rpm,Math.abs(s.speed*3.6));
  root.updateMatrixWorld(true);
@@ -445,19 +458,20 @@ function visual(dt){
   eye.lerp(want,1-Math.exp(-dt*7));look.copy(root.position).addScaledVector(forward,5.6);look.y+=.50;
  }else if(cameraIndex===1){
   eye.set(-.36,1.03,-.09).applyMatrix4(root.matrixWorld);
-  look.copy(eye).addScaledVector(forward,25);look.y+=pitch*10-.71;
+  look.copy(eye).addScaledVector(forward,25);look.y=eye.y+25*Math.tan(driverView.gazePitch)-.71;
  }else{
   eye.set(0,.55,-2.23).applyMatrix4(root.matrixWorld);
   look.copy(eye).addScaledVector(forward,23);look.y+=.26;
  }
  const cockpitFov=clamp(2*Math.atan(Math.tan(48*Math.PI/180)/Math.max(camera.aspect,1))*180/Math.PI,49,65);
- const targetFov=mode==='menu'?(inspection?inspectionFov():camera.aspect<1?32:21):(cameraIndex===1?cockpitFov:56)+Math.min(cameraIndex===1?3:9,s.speed*.106);
+ // The cockpit uses a fixed lens: the dash shouldn't zoom during gear changes.
+ const targetFov=garage?(inspection?inspectionFov():camera.aspect<1?32:21):cockpit?cockpitFov:56+Math.min(9,s.speed*.106);
  if(Math.abs(camera.fov-targetFov)>.04){camera.fov=lerp(camera.fov,targetFov,Math.min(1,dt*4));camera.updateProjectionMatrix();}
  camera.position.copy(eye);if(mode==='drive'){
   vShake=lerp(vShake,(surface==='asphalt'?.01:.06)*Math.min(1,s.speed*.11)+(s.impact||0)*.15,Math.min(1,dt*11));
-  camera.position.y+=Math.sin(visualClock*38)*vShake;
+  if(!cockpit)camera.position.y+=Math.sin(visualClock*38)*vShake;
  }
- camera.lookAt(look);camera.rotateZ(roll*(cameraIndex===1?.47:.15));sky.position.copy(camera.position);
+ camera.lookAt(look);camera.rotateZ(cockpit?driverView.gazeRoll:roll*.15);sky.position.copy(camera.position);
  const key=shadowKeyLow(root.position.x,root.position.z);
  if(shadowKey!==key||Math.abs(angle(s.heading,oldHeading))>.35){
   shadowKey=key;oldHeading=s.heading;shadowCenter.copy(root.position);
@@ -482,7 +496,7 @@ function animate(now){
   if(now-hudTime>58){updateHud();hudTime=now;}
   if(now-mapTime>85){drawMap();mapTime=now;}
  }
- if(mode!=='menu'||visualClock<1.2){audio.update(simState,{cockpit:cameraIndex===1,surface,paused:mode!=='drive'});}
+ if(mode!=='menu'||visualClock<1.2){audio.update(simState,{cockpit:cameraIndex===1,surface,paused:mode!=='drive',track:selected});}
  // The cover is static. Draw live 3D only when visible (including Inspect).
  if(mode!=='menu'||inspection||!menuArtReady){adaptGpu(now,dt);visual(dt);}
 }
@@ -502,7 +516,8 @@ try{
  }
  const prefs=loadPreferences();
  for(const field of ['assists','trans','graphics'])$(field).value=prefs[field];
- assist=prefs.assists;automatic=prefs.trans==='auto';muted=prefs.muted;syncSound();applyGpuMode(prefs.graphics);
+ $('corner-aid').checked=prefs.cornerAssist;
+ assist=prefs.assists;automatic=prefs.trans==='auto';cornerAssist=checkedCornerAid();muted=prefs.muted;syncSound();applyGpuMode(prefs.graphics);
  choose(prefs.track);frameInput();$('drive').disabled=false;
  const menuArt=$('menu-art').querySelector('img');
  const syncCover=()=>{menuArtReady=menuArt.naturalWidth>0;};

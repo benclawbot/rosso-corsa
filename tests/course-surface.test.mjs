@@ -32,7 +32,8 @@ for (const { id, name } of tracks) {
         }
       }
     }
-    assert(peak > 12 && peak < 21);
+    if (id === 'ardennes') assert(peak > 30 && peak < 31);
+    else assert(peak > 12 && peak < 21);
     assert(maxBank > .02 && maxBank < .045);
     assert(steepest > .05 && steepest < .11);
   });
