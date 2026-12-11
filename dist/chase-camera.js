@@ -19,12 +19,14 @@ export class ChaseCamera {
    const wideTrim=clamp((aspect-2.12)*2.6,-.20,1.80);
    return {
      yaw,cut,
-     back:(wide?6.62:6.22)*portrait+.14*velocity,
+     // Close chase halves the usual gap to the rear bumper, not to the car origin.
+     // Rear ¾ keeps the wider view, and portrait widens both for clearance.
+     back:(wide?6.62:4.21)*portrait+(wide?.14:.07)*velocity,
      side:wide?-1.86:0,
-     height:(wide?1.72:2.04)+.1*velocity,
+     height:(wide?1.72:1.47)+.1*velocity,
      fov:(wide?56.8:56)+.55*velocity-wideTrim,
      lead:wide?2.65:.44,
-     centreY:wide?.708:.680,
+     centreY:wide?.708:.540,
    };
  }
 }

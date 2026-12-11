@@ -98,7 +98,7 @@ console.table([16/9,844/390,1940/690].flatMap(a=>['Chase','Rear ¾'].map(view=>{
  return {a:+a.toFixed(2),view,...Object.fromEntries(['width','height','cx','cy','top','bottom'].map(k=>[k,Math.min(...v.map(r=>r[k]))+' - '+Math.max(...v.map(r=>r[k]))]))};
 })));
 console.log('All '+rows.filter(r=>r.tag!=='apex').length+' first-frame transition projections stay inside the frustum.');
-const fail=casesOnly.filter(r=>r.width<14.1||r.top<45||r.bottom>94||r.cy<60||r.cy>81);
+const fail=casesOnly.filter(r=>r.width<(r.view==='Chase'?26:14.1)||r.top<(r.view==='Chase'?39:45)||r.bottom>95||r.cy<60||r.cy>81);
 if(fail.length)console.table(fail);
 assert.equal(fail.length,0,'Framing failed at speed on a corner or gradient');
 

@@ -10,7 +10,7 @@ import {CanvasRaceView} from './compat.js?v=6';
 import {makeLightProbes} from './lighting.js?v=6';
 import {makeMotionFX} from './motion-fx.js';
 import {CockpitCamera} from './cockpit-camera.js?v=6';
-import {ChaseCamera,chaseAimY} from './chase-camera.js?v=7';
+import {ChaseCamera,chaseAimY} from './chase-camera.js?v=8';
 import {makePaddock} from './paddock.js?v=5';
 import {DriverAssist} from './driver-assist.js?v=6';
 import {makeFinish} from './finish.js?v=5';

@@ -75,8 +75,8 @@ for(const fps of cadences)for(const [w,h] of [[1920,1080],[844,390],[1940,690]])
       fovX:2*Math.atan(1/camera.projectionMatrix.elements[0])*180/Math.PI};
     rows.push(row);result.push(row);
     const label=[fps,row.viewport,viewName,kmh].join(' ');
-    if(b.width<14.5||b.width>(view===0?25:30))failures.push(label+' size');
-    if(b.cy<61||b.cy>80||b.bottom>94||b.top<45)failures.push(label+' vertical framing');
+    if(view===0?(b.width<28||b.width>48):(b.width<14.5||b.width>30))failures.push(label+' size');
+    if(b.cy<61||b.cy>80||b.bottom>94||b.top<(view===0?39:45))failures.push(label+' vertical framing');
     if(Math.abs(b.cx-50)>(view===0?1.5:16))failures.push(label+' horizontal framing');
   }
   const widths=rows.map(row=>row.width);

@@ -130,3 +130,7 @@ Visual references: [Gran Turismo 7’s official chase screenshot](https://www.gr
 [Build 06 vs Build 07, actual game renderer](docs/views/build07-chase-comparison.jpg): before on the left; 58 km/h on top, 240 km/h below. Same simulated position on Forêt de Spa and the same 1940 × 690 drawable viewport. Straight-line projection tests measured about **16%** width at 58 km/h and **15.4%** at 240 km/h, versus **9.6%** and **4.3%** before. The slower earlier actual Android screenshot was about 8–9% wide on a corner, not the same controlled test.
 
 On phones, Tilt now distinguishes calibration, permission denial and unavailable motion data. Touch steering still works when sensors are blocked. GrapheneOS can restrict [Sensors permission](https://grapheneos.org/features#sensors-permission-toggle) per app. In Brave, check the site’s Motion sensors permission if shown and keep Shields enabled. A browser restriction cannot be changed by the game. Physical GrapheneOS/Brave testing remains unverified.
+ 
+## Build 08: closer chase camera
+
+Chase moves roughly twice as close to the rear bumper. On the same 1940 × 690 game viewport the car fills roughly 30% of the width instead of 16%. The new framing leaves the road ahead visible, with clearance on slopes and at camera switches. Rear ¾ keeps the wider look; cockpit, bumper and tilt controls are unchanged.
