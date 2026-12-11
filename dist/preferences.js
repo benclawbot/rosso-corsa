@@ -1,7 +1,8 @@
-// Local presentation preferences only; lap / ghost keys stay untouched.
+// Local settings only; lap / ghost keys stay untouched. Steering changes
+// the input curve, not the rules, available lock or physical grip.
 const key='rosso-corsa/v1/preferences';
-const allowed={track:['toscana','alpi','costa','ardennes'],assists:['easy','sport','sim'],trans:['auto','manual'],graphics:['auto','high','balanced']};
-export const defaults=Object.freeze({track:'toscana',assists:'easy',trans:'auto',graphics:'auto',muted:false,cornerAssist:false});
+const allowed={track:['toscana','alpi','costa','ardennes'],assists:['easy','sport','sim'],trans:['auto','manual'],graphics:['auto','high','balanced'],steering:['gentle','balanced','quick']};
+export const defaults=Object.freeze({track:'toscana',assists:'easy',trans:'auto',graphics:'auto',steering:'balanced',muted:false,cornerAssist:false});
 export function validatedPreferences(raw){
  const prefs={...defaults};
  for(const [field,values] of Object.entries(allowed))if(values.includes(raw?.[field]))prefs[field]=raw[field];

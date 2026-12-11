@@ -134,3 +134,13 @@ On phones, Tilt now distinguishes calibration, permission denial and unavailable
 ## Build 08: closer chase camera
 
 Chase moves roughly twice as close to the rear bumper. On the same 1940 × 690 game viewport the car fills roughly 30% of the width instead of 16%. The new framing leaves the road ahead visible, with clearance on slopes and at camera switches. Rear ¾ keeps the wider look; cockpit, bumper and tilt controls are unchanged.
+
+## Build 09: steering that unwinds faster
+
+In **Assisted** and **Sport**, **Steering** has three presets. **Balanced** is the default and softens small corrections, especially at speed. **Gentle** is calmer still; **Quick** gives a more direct turn-in. All three retain full available steering travel. You can change the preset from Pause and resume the same lap. **Unassisted** keeps a raw steering curve after sensor filtering. Pedal inputs, brake-assist opt-in, camera framing and existing lap and ghost storage are unchanged.
+
+With tilt enabled, hold the device naturally and tap **Center** to reset straight ahead. Touch arrows still work without tilt or sensor permission. In a deterministic 120 Hz check with an 8° tilt starting at 144 km/h, steering dropped below 10% of its prior input about **83 ms** after leveling, versus **258 ms** in Build 08. The car’s extra turn after leveling fell from about **1.07° to 0.50°**. This models the game’s response, not a phone’s hardware latency.
+
+Control references: [GRID Autosport Android’s tilt and tilt-pro setup](https://www.feralinteractive.com/en/faqs/gridautosport/1.6/android/) and [EA F1 25’s speed-dependent controller tuning](https://www.ea.com/games/f1/f1-25/news/f1-25-advancements-deep-dive). The curves and timings are Rosso Corsa’s own.
+
+Reproduce the figures with `node tests/visual/steering-comparison.mjs /path/to/build08 /path/to/build09`.

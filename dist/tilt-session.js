@@ -1,4 +1,4 @@
-import {TiltWheel} from './driving-input.js?v=6';
+import {TiltWheel} from './driving-input.js?v=9';
 
 // An exposed API or even one finite (sometimes zeroed) reading is not proof
 // that steering works. Only a change beyond the wheel's dead band proves it.
@@ -24,8 +24,16 @@ export class TiltSession {
     this.driving=false;this.request=0;
     this.receive=e=>this.measure(e);
   }
-  bind(button,notice){
-    this.button=button;this.notice=notice;
+  bind(button,notice,centerButton){
+    this.button=button;this.notice=notice;this.centerButton=centerButton;
+    if(centerButton)centerButton.onclick=()=>{
+      // Use the last reading: some phones won't send another until moved.
+      if(!this.listening||this.wheel.center===null)return;
+      this.wheel.recenter();this.started=this.now();
+      this.show(this.active?'on':'ready');
+      this.notice.textContent='Centered. Tilt left or right to steer.';
+      this.hideAt=this.now()+1800;
+    };
     button.hidden=false;button.onclick=()=>this.toggle();
     const rotate=()=>{if(this.listening)this.reset(true)};
     const orientation=this.host.screen?.orientation;
@@ -38,6 +46,7 @@ export class TiltSession {
     this.state=state;
     const [label,hint]=messages[state];
     this.button.textContent=label;
+    if(this.centerButton)this.centerButton.hidden=!this.listening||this.wheel.center===null;
     this.button.setAttribute('aria-pressed',String(this.active));
     this.notice.textContent=hint;
     this.hideAt=hint?this.now()+8000:0;

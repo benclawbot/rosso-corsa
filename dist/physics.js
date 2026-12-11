@@ -36,7 +36,12 @@ export class CarPhysics {
     this.reversing=!!k.reverse && u<1;
     this.brake=clamp(k.brake||0);
     this.throttle=lag(this.throttle,(this.reversing?1:clamp(k.throttle||0))*(1-this.brake),dt,.047);
-    this.steer=lag(this.steer,clamp(k.steer||0,-1,1),dt,.084);
+    // Only assisted steering takes up slack faster and unwinds promptly.
+    // Never change tire grip, target angle or direction to correct a line.
+    const rack=clamp(k.steer||0,-1,1);
+    const unwinding=this.steer*rack<=0||Math.abs(rack)<Math.abs(this.steer);
+    const tau=k.quickReturn ? (unwinding ? .036 : .060) : .084;
+    this.steer=lag(this.steer,rack,dt,tau);
     // Angle envelope permits tight paddock turns without twitchy highway input.
     const delta=this.wheelAngle=this.steer*(.032+.48/(1+(speed/10)**2));
     const cs=Math.cos(delta), sn=Math.sin(delta);

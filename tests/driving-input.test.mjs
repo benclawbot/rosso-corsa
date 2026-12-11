@@ -26,6 +26,19 @@ test('A single thumb steers proportionally across the pad without losing the oth
   assert.equal(state.throttle,1);assert.equal(state.steering,false);
   throttle.onpointercancel(event(1,512));assert.equal(state.throttle,0);
 });
+test('A drifting thumb stays in button mode until deliberately sliding toward center',()=>{
+  for(const [id,start,side] of [['left',48,-1],['right',112,1]]){
+    const pad=pads(),b=pad[id];
+    b.onpointerdown(event(1,start));
+    for(const delta of [7,18,0,-7]){
+      b.onpointermove(event(1,start+side*delta));
+      assert.equal(pad.state.digital,true);assert.equal(pad.state.steer,side);
+    }
+    b.onpointermove(event(1,start-side*16));
+    assert.equal(pad.state.digital,false);assert.ok(Math.abs(pad.state.steer)<.5);
+    b.onpointermove(event(1,80));assert.equal(pad.state.steer,0);
+  }
+});
 test('Each captured pedal tolerates drift but never slides into the opposite pedal',()=>{
   for(const id of ['throttle','brake']){
     const pad=pads(),{state}=pad,b=pad[id],gas=id==='throttle';

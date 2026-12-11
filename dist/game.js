@@ -1,9 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
 import {makeCar} from './car.js?v=6';
 import {makeTrack,tracks} from './tracks.js?v=6';
-import {CarPhysics} from './physics.js?v=5';
-import {TouchPedals} from './driving-input.js?v=6';
-import {TiltSession} from './tilt-session.js?v=7';
+import {CarPhysics} from './physics.js?v=9';
+import {TouchPedals} from './driving-input.js?v=9';
+import {TiltSession} from './tilt-session.js?v=9';
 import {resolveGuardrails} from './guardrails.js?v=5';
 import {RaceAudio} from './audio.js?v=6';
 import {CanvasRaceView} from './compat.js?v=6';
@@ -12,10 +12,10 @@ import {makeMotionFX} from './motion-fx.js';
 import {CockpitCamera} from './cockpit-camera.js?v=6';
 import {ChaseCamera,chaseAimY} from './chase-camera.js?v=8';
 import {makePaddock} from './paddock.js?v=5';
-import {DriverAssist} from './driver-assist.js?v=6';
+import {DriverAssist} from './driver-assist.js?v=9';
 import {makeFinish} from './finish.js?v=5';
 import {makeVehicleSun} from './vehicle-sun.js?v=5';
-import {lapStorageKey,loadPreferences,savePreferences} from './preferences.js?v=6';
+import {lapStorageKey,loadPreferences,savePreferences} from './preferences.js?v=9';
 
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -43,7 +43,7 @@ let selected=tracks[0].id, mode='menu', muted=false, cameraIndex=0, oldHeading=0
 let lastFrame=0, accumulator=0, visualClock=0, mapTime=0, hudTime=0, vShake=0, wheelSpin=0;
 let lastS=0,crossed=false,progress=0,lapStart=0,raceTime=0,invalid=false,lastLap=NaN,best=NaN,ghostRecord=[],ghostBest=[],ghostCursor=0,ghost=null,lastGhost=-1;
 let gpuMode='auto',renderRatio=1,frameEma=0,qualityStamp=0,lightRevision=0;
-let assist='easy',automatic=true,cornerAssist=false,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
+let assist='easy',steering='balanced',automatic=true,cornerAssist=false,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
 const cameraNames=['Chase','Cockpit','Bumper','Rear ¾'];
 const cfg={
   toscana:{sun:[-.48,.71,.52],tint:0xffedda,sky:[.11,.25,.49],haze:[.76,.76,.67],fog:0xc0c1b5,density:.00053,env:.44,light:2.67,skyGain:.54},
@@ -244,10 +244,13 @@ function drive(forceRestart=false){
 let trackId='';
 function checkedCornerAid(){return $('assists').value!=='sim'&&$('corner-aid').checked===true;}
 function raceRulesChanged(){return assist!==$('assists').value||automatic!==($('trans').value==='auto')||cornerAssist!==checkedCornerAid();}
-function rememberSettings(){savePreferences({track:selected,assists:$('assists').value,trans:$('trans').value,graphics:$('graphics').value,cornerAssist:$('corner-aid').checked,muted});}
+function rememberSettings(){savePreferences({track:selected,assists:$('assists').value,trans:$('trans').value,graphics:$('graphics').value,steering,cornerAssist:$('corner-aid').checked,muted});}
 function syncRaceButton(){
  const changed=raceRulesChanged();
- $('corner-aid').disabled=$('assists').value==='sim';
+ const raw=$('assists').value==='sim';
+ $('corner-aid').disabled=raw;
+ $('steering').disabled=raw;
+ $('steering').value=raw?'raw':steering;
  $('drive').textContent=mode==='paused'&&!changed?'Resume race':'Start time attack';
  $('restart').hidden=mode!=='paused'||changed;
  $('paused-title').hidden=mode!=='paused';
@@ -274,7 +277,8 @@ function controls(dt){
  const brake=Number(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space')||touch.brake);
  const throttle=brake?0:Number(keys.has('ArrowUp')||keys.has('KeyW')||touch.throttle);
  const digitalSteer=left||right||(touch.steering?touch.digital:!tilt.active);
- return {steer,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
+ const padSlide=!left&&!right&&touch.steering&&!touch.digital;
+ return {steer,steering,padSlide,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
 }
 function frameInput(){
  window.addEventListener('keydown',e=>{
@@ -289,10 +293,11 @@ function frameInput(){
  window.addEventListener('blur',()=>{clearControls();if(mode==='drive')pause();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='drive')pause();});
  touch.bind(document.querySelectorAll('[data-input]'));
- if(coarse||matchMedia('(any-pointer:coarse)').matches)tilt.bind($('tilt'),$('tilt-status'));
+ if(coarse||matchMedia('(any-pointer:coarse)').matches)tilt.bind($('tilt'),$('tilt-status'),$('tilt-center'));
  $('recover').onclick=recover;$('hud-toggle').onclick=toggleHud;$('pause').onclick=pause;$('view').onclick=changeCamera;$('up').onclick=()=>{shiftUp=true};$('down').onclick=()=>{shiftDown=true};
  $('sound').onclick=()=>{muted=!muted;syncSound();rememberSettings();if(!muted)audio.start?.()?.catch(()=>{});};
  $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await $('stage').requestFullscreen?.();if(coarse)try{await screen.orientation?.lock?.('landscape')}catch{}}}catch{}};
+ $('steering').onchange=()=>{steering=$('steering').value;rememberSettings();};
  $('graphics').onchange=()=>{applyGpuMode($('graphics').value);rememberSettings();};
  for(const field of ['assists','trans','corner-aid'])$(field).onchange=()=>{syncRaceButton();rememberSettings();};
  $('guide').onclick=()=>$('controls-guide').showModal();
@@ -513,7 +518,7 @@ try{
  const prefs=loadPreferences();
  for(const field of ['assists','trans','graphics'])$(field).value=prefs[field];
  $('corner-aid').checked=prefs.cornerAssist;
- assist=prefs.assists;automatic=prefs.trans==='auto';cornerAssist=checkedCornerAid();muted=prefs.muted;syncSound();applyGpuMode(prefs.graphics);
+ steering=prefs.steering;assist=prefs.assists;automatic=prefs.trans==='auto';cornerAssist=checkedCornerAid();muted=prefs.muted;syncSound();applyGpuMode(prefs.graphics);
  choose(prefs.track);frameInput();$('drive').disabled=false;
  const menuArt=$('menu-art').querySelector('img');
  const syncCover=()=>{menuArtReady=menuArt.naturalWidth>0;};

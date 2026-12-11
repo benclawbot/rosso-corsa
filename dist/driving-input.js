@@ -5,23 +5,42 @@ const rad=Math.PI/180;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 export class TiltWheel{
   constructor(){this.reset()}
-  reset(){this.center=null;this.angle=null;this.value=this.target=0}
+  reset(){this.center=null;this.angle=null;this.value=this.target=0;this.plane=null}
+  degrees(){
+    const gain=1+this.mix*(1/Math.max(.5,this.plane)-1);
+    return Math.asin(clamp(this.roll*gain,-1,1))/rad;
+  }
+  recenter(){
+    if(this.plane===null)return;
+    // Blend normalization in over shallow grips. No abrupt gain change
+    // when calibrating just above vs below 30°, and at most 2× gain.
+    const elevation=clamp((this.plane-.25)/.25,0,1);
+    const upright=clamp((.9-Math.abs(this.roll)/Math.max(.25,this.plane))/.2,0,1);
+    this.mix=elevation*upright;
+    this.center=this.degrees();this.value=this.target=0;
+  }
   measure(beta,gamma,angle=0){
     if(![beta,gamma,angle].every(Number.isFinite))return;
     const a=(angle%360+360)%360;
     if(a!==this.angle){this.reset();this.angle=a}
-    const roll=Math.cos(beta*rad)*Math.sin(gamma*rad)*Math.cos(a*rad)
-              +Math.sin(beta*rad)*Math.sin(a*rad);
-    const tilt=Math.asin(clamp(roll,-1,1))/rad;
-    if(this.center===null)this.center=tilt;
-    const offset=tilt-this.center;
+    const x=Math.cos(beta*rad)*Math.sin(gamma*rad),y=Math.sin(beta*rad);
+    this.roll=x*Math.cos(a*rad)+y*Math.sin(a*rad);
+    // Screen rotation like a steering wheel should have the same effect
+    // whether the phone is upright or pitched back. If calibrated nearly
+    // flat, keep the original gravity control instead of amplifying noise.
+    this.plane=Math.hypot(x,y);
+    if(this.center===null)this.recenter();
+    const offset=this.degrees()-this.center;
     // Continuous dead band: resting thumbs shouldn't pull to one side.
     const t=clamp((Math.abs(offset)-1.65)/(28-1.65),0,1);
     this.target=Math.sign(offset)*t*(.78+.22*t);
   }
   sample(dt){
-    // Time-based filtering, not a fixed fraction per sensor callback.
-    this.value+=(this.target-this.value)*(1-Math.exp(-dt/.045));
+    // Keep sensor noise out of turn-in, but never keep asking the rack to
+    // turn the wrong way after the driver has come back through center.
+    if(this.target*this.value<=0)this.value=0;
+    const tau=Math.abs(this.target)<Math.abs(this.value) ? .016 : .030;
+    this.value+=(this.target-this.value)*(1-Math.exp(-dt/tau));
     if(Math.abs(this.value)<.0001)this.value=0;
     return this.value;
   }
@@ -66,7 +85,7 @@ export class TouchPedals{
         if(!p||p.button!==b)return;
         const x=e.clientX,y=e.clientY;
         if(x<p.lo||x>p.hi||y<p.top||y>p.bottom)p.value=0;
-        else if(!p.left||(!p.sliding&&Math.abs(x-p.start)<6))p.value=sign;
+        else if(!p.left||(!p.sliding&&(p.start-x)*sign<8&&(x-p.middle)*sign>0))p.value=sign;
         else{
           p.sliding=true;
           const u=clamp((x-p.middle)/p.range,-1,1);
