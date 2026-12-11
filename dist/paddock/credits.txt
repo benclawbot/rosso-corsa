@@ -1,0 +1,5 @@
+CC0 materials from Poly Haven, resized and encoded as WebP:
+Concrete Floor (base color, normal, AO/roughness/metalness): https://polyhaven.com/a/concrete_floor
+Plastered Wall (base color, normal): https://polyhaven.com/a/plastered_wall
+License: https://polyhaven.com/license
+Geometry, camera, and the F40 interpretation are original; the supplied photo is reference only.

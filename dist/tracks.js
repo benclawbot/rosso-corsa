@@ -75,7 +75,7 @@ export function makeTrack(T,id,quality='high'){
  }
  // Keep the rubber on the line drivers actually use. Sample the bend at two
  // distances for a late apex and a wider approach; bake once, not every frame.
- const tarmac=paint(0xd0e0f6,{map:asphalt,roughness:.85,...(high?{bumpMap:asphalt,bumpScale:.007}:{})})
+ const tarmac=paint(0xe0ecff,{map:asphalt,roughness:.85,...(high?{bumpMap:asphalt,bumpScale:.007}:{})})
  const patch=canvas(512,1024,c=>{
    c.fillStyle='#fff';c.fillRect(0,0,512,1024)
    for(let i=0;i<1350;i++){
@@ -109,6 +109,7 @@ export function makeTrack(T,id,quality='high'){
      vec3 grain=texture2D(map,vMapUv*vec2(3.7,3.73)).rgb;
      float joint=1.-smoothstep(.012,.049,abs(abs(metres)-2.17));
      diffuseColor.rgb=mix(diffuseColor.rgb,grain,.29)*(1.-rubber)*(1.-.23*joint)*marks;
+     diffuseColor.rgb=diffuseColor.rgb*vec3(1.58,1.82,1.97)+vec3(.013,.015,.017);
      diffuseColor.rgb*=1.+.15*smoothstep(4.25,6.5,abs(metres));
    `).replace('#include <roughnessmap_fragment>',`
      #include <roughnessmap_fragment>
@@ -159,21 +160,55 @@ export function makeTrack(T,id,quality='high'){
  function mark(s,d,y,w,h,l,color){
    const [x,z,r]=local(s,d);block(x,y,z,w,h,l,color,r)
  }
+ // Two extruded W-beams. Shared cross sections keep the face of the steel at
+ // exactly ten metres; UVs run along each rolled edge, not across the profile.
+ const zinc=canvas(512,128,(c,w,h)=>{
+   c.fillStyle='#8c928e';c.fillRect(0,0,w,h)
+   for(let j=0;j<h;j++){
+     c.fillStyle=rand()>.5?'#22292c13':'#eeeade11';c.fillRect(0,j,w,1)
+   }
+   for(let j=0;j<1300;j++){
+     c.fillStyle=rand()>.5?'#323d3d18':'#ebdfcd1f'
+     c.fillRect(rand()*w,rand()*h,.75+rand()*8,1+rand())
+   }
+   c.fillStyle='#21272788';c.fillRect(0,0,3,h)
+   c.fillStyle='#d1cfc872';c.fillRect(3,0,2,h)
+   for(const x of [10,35,255])for(const y of [30,64,98]){
+     c.fillStyle='#31383a';c.fillRect(x-3,y-3,7,7)
+     c.fillStyle='#bbc0bc';c.fillRect(x-2,y-3,5,4)
+   }
+ })
+ zinc.anisotropy=4
+ const steel=paint(0xc4ced2,{map:zinc,metalness:.62,roughness:.51})
+ function beam(side){
+   const xyz=[],uv=[],idx=[]
+   const profile=[[10.105,.00],[10,.074],[10,.111],[10.106,.18],[10,.25],[10,.29],[10.115,.37]]
+   const n=profile.length,sections=Math.ceil(N/3)
+   for(let j=0;j<=sections;j++){
+     const p=sample(length*j/sections)
+     for(let band=0;band<2;band++)for(let k=0;k<n;k++){
+       const [d,y]=profile[k],m=xyz.length/3,b=m-2*n
+       xyz.push(p.x+side*p.nx*d,.121+y+band*.377,p.z+side*p.nz*d)
+       uv.push(j/sections*Math.round(length/5.9),y/.37)
+       if(j&&k)idx.push(b-1,b,m-1,m-1,b,m)
+     }
+   }
+   const g=new T.BufferGeometry()
+   g.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
+   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+   g.setIndex(idx);g.computeVertexNormals();add(g,steel)
+ }
  for(const side of [-1,1]){
    ribbon(side*6.19,side*6.37,.008,.008,paint(0xfaf8e6))
    ribbon(side*6.48,side*7.45,.008,.066,paint(0xffffff,{map:kerb}),5)
    ribbon(side*7.45,side*7.7,.065,-.025,paint(alpine?0x88acb8:0x33715b))
    ribbon(side*9.3,side*10.5,-.013,-.013,darken(.32),4,1,2)
-   const rail=paint(0xaab2b4,{metalness:.36,roughness:.41})
-   ribbon(side*10.10,side*10.10,.06,.88,paint(0x52585b),4,1,2)
-   for(const y of [.19,.56]){
-     ribbon(side*10.07,side*10,y,y+.15,rail,4,1,2)
-     ribbon(side*10,side*10.07,y+.15,y+.28,rail,4,1,2)
-   }
-   ribbon(side*10.1,side*10.64,.87,.89,rail,4,1,2)
+   beam(side)
+   ribbon(side*10.135,side*10.135,.11,.87,paint(0x373f40),4,1,3)
+   ribbon(side*10.1,side*10.31,.867,.872,paint(0x5b6262,{metalness:.59,roughness:.48}),4,1,3)
    if(high)ribbon(side*10.34,side*10.34,.89,2.4,new T.MeshBasicMaterial({map:wire,side:T.DoubleSide,alphaTest:.29}),1.51,1,3)
    for(let i=0;i<length;i+=5.9){
-     mark(i,side*10.34,1.19,.125,2.48,.13,0x626967)
+     mark(i,side*10.28,high?1.19:.46,.18,high?2.48:.98,.17,0x535957)
      if(i%29.5<1)mark(i,side*9.985,.705,.09,.16,.45,side===1?0xed6136:0xfff8ed)
    }
  }
@@ -188,8 +223,13 @@ export function makeTrack(T,id,quality='high'){
  const land=(x,z,d)=>{
    if(d<32)return -.025
    const h=sin(.023*x+.007*z)*.16+sin(.037*z)*.12+cos(.009*z-.015*x)*.26+.51
-   if(alpine&&x<-23)return -Math.min(13,(d-32)*.4)
-   return -.025+Math.max(0,h)*Math.min(d-32,350)*(alpine?.71:.31)
+   if(alpine){
+     const bank=-36+7*sin(.023*z)+3*sin(.069*z)+1.4*sin(.124*z)
+     const offshore=Math.min(d-32,bank-x+5)
+     if(offshore>0)return -.025-Math.min(11,offshore*.084)
+     return -.025+Math.max(0,h)*Math.min(d-32,165)*.143
+   }
+   return -.025+Math.max(0,h)*Math.min(d-32,152)*.085
  }
  const grid=high?168:118,ground=new T.PlaneGeometry(1760,1760,grid,grid).rotateX(-pi/2).translate(300,0,0)
  const pts=ground.attributes.position,col=[]
@@ -197,7 +237,7 @@ export function makeTrack(T,id,quality='high'){
    const x=pts.getX(i),z=pts.getZ(i),d=nearest(x,z).distance
    pts.setY(i,land(x,z,d));ground.attributes.uv.setXY(i,x/10,z/10)
    const a=.8+.15*sin(.084*x+.09*z)+.07*sin(z*.47)+.06*rand()
-   col.push(a*(alpine?.97:1.4),a*(alpine?1.52:1.33),a*(alpine?1.5:1.1))
+   col.push(a*(alpine?.97:1.18),a*(alpine?1.52:1.68),a*(alpine?1.5:1.14))
  }
  ground.setAttribute('color',new T.Float32BufferAttribute(col,3));ground.computeVertexNormals()
  const meadow=photo('meadow'),stone=photo('stone')
@@ -214,49 +254,105 @@ export function makeTrack(T,id,quality='high'){
    `)
  }
  add(ground,turf)
- if(alpine){
-   const ripple=canvas(256,256,c=>{
-     c.fillStyle='#888';c.fillRect(0,0,256,256)
-     for(let i=0;i<2100;i++){
-       c.fillStyle=rand()>.52?'#ffffff49':'#00000040'
-       c.fillRect(rand()*256,rand()*256,rand()*21,rand()*1.4+.3)
+ {
+   // A single photographic horizon supplies both the sky and the lake reflection.
+   // The panorama is an upper hemisphere. Offset a few degrees above the source
+   // field so the photographed foothills meet our 3D terrain, not a second horizon.
+   const mountainUV=`
+     uniform sampler2D panorama;
+     vec3 alps(vec3 ray) {
+       float azimuth=atan(ray.x,-ray.z)*.1591549431;
+       float elevation=asin(clamp(ray.y,-1.,1.));
+       float v=clamp(${alpine?'.057+elevation*(.551+.031*elevation)':'.012+elevation*(.36+.175*elevation)'},.009,.9995);
+       return texture2D(panorama,vec2(${alpine?'.482':'.249'}+azimuth,v)).rgb;
      }
+   `
+   const shared={panorama:{value:null},ready:{value:0}}
+   const dome=new T.Mesh(new T.SphereGeometry(900,40,20),new T.ShaderMaterial({
+     side:T.BackSide,depthWrite:false,depthTest:false,toneMapped:false,uniforms:shared,
+     vertexShader:`
+       varying vec3 ray;
+       void main(){
+         ray=position;
+         gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+       }`,
+     fragmentShader:mountainUV+`
+       varying vec3 ray;
+       void main(){
+         vec3 viewRay=normalize(ray);
+         vec3 rgb=alps(viewRay);
+         float haze=.065*(1.-smoothstep(.0,.35,viewRay.y));
+         gl_FragColor=vec4(mix(rgb,vec3(.4,.5,.6),haze),1.);
+         #include <colorspace_fragment>
+       }`
+   }))
+   dome.visible=false;dome.frustumCulled=false;dome.renderOrder=-18;group.add(dome)
+   new T.TextureLoader().load(new URL(alpine?'track-alps.jpg':'track-hills.jpg',import.meta.url).href,t=>{
+     t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.wrapT=T.ClampToEdgeWrapping
+     t.anisotropy=4;t.needsUpdate=true;shared.panorama.value=t;shared.ready.value=1;dome.visible=true
    })
-   ripple.repeat.set(24,44)
-   add(new T.PlaneGeometry(950,1950).rotateX(-pi/2).translate(-500,-1,0),paint(0x287080,{roughness:.19,metalness:.24,bumpMap:ripple,bumpScale:.035}))
-   // Lake edge follows the actual western embankment, not a straight set-dressing strip.
-   const rock=new T.DodecahedronGeometry(1,0),count=high?300:155
-   const shore=new T.InstancedMesh(rock,paint(0x939ea6,{map:stone,roughness:.97}),count)
-   for(let i=0;i<count;i++){
-     const z=-238+rand()*485
-     let x=-65
-     while(x<30&&nearest(x,z).distance>34)x+=1
-     const r=rand()*2+.36
-     tmp.position.set(x+rand()*5,-.78,z);tmp.scale.set(r*1.45,r*.64,r*1.1)
-     tmp.rotation.set(rand()*.4,rand()*pi,rand()*.5);tmp.updateMatrix();shore.setMatrixAt(i,tmp.matrix)
+   if(alpine){
+   // Lake depth comes from the same triangulation as the terrain. The wet
+   // shoreline follows the exact intersection with the plane, even at low LOD.
+   const lakeGeometry=ground.clone(),positions=lakeGeometry.attributes.position,depths=[]
+   for(let i=0;i<positions.count;i++){
+     depths.push(-.48-positions.getY(i));positions.setY(i,-.48)
    }
-   group.add(shore)
+   lakeGeometry.setAttribute('depthMetres',new T.Float32BufferAttribute(depths,1))
+   const cells=[]
+   for(let i=0;i<ground.index.count;i+=3){
+     const a=ground.index.getX(i),b=ground.index.getX(i+1),c=ground.index.getX(i+2)
+     if(Math.max(depths[a],depths[b],depths[c])>0)cells.push(a,b,c)
+   }
+   lakeGeometry.setIndex(cells);lakeGeometry.computeBoundingSphere()
+   const water=new T.ShaderMaterial({
+     uniforms:shared,toneMapped:false,
+     vertexShader:`
+       attribute float depthMetres;
+       varying float depth;
+       varying vec3 at;
+       void main(){
+         depth=depthMetres;at=(modelMatrix*vec4(position,1.)).xyz;
+         gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
+       }`,
+     fragmentShader:mountainUV+`
+       varying float depth;
+       varying vec3 at;
+       uniform float ready;
+       void main(){
+         if(depth<0.) discard;
+         vec3 eye=cameraPosition-at;
+         float dist=length(eye);
+         vec3 V=eye/dist;
+         float chop=sin(dot(at.xz,vec2(.84,1.55)))+.64*sin(dot(at.xz,vec2(-1.78,2.93)));
+         float fine=sin(at.x*4.21+at.z*7.75+chop)*.58+sin(at.x*7.13-at.z*11.7)*.5;
+         float ripple=(chop*.006+fine*.018*exp(-dist*.009))*smoothstep(0.,.5,depth);
+         vec3 N=normalize(vec3(ripple,1.,chop*.008-ripple*.55));
+         vec3 R=reflect(-V,N);R.y=abs(R.y);
+         vec3 reflection=mix(vec3(.17,.25,.31),alps(R),ready);
+         float fresnel=.025+.975*pow(1.-clamp(dot(N,V),0.,1.),5.);
+         vec3 water=mix(vec3(.14,.17,.125),vec3(.017,.075,.081),smoothstep(.0,1.55,depth));
+         vec3 color=mix(water,reflection,.73*fresnel*mix(.38,1.,smoothstep(0.,.75,depth)));
+         color=mix(color,vec3(.22,.3,.35),.42*smoothstep(240.,850.,dist));
+         gl_FragColor=vec4(color,1.);
+         #include <colorspace_fragment>
+       }`
+   })
+   add(lakeGeometry,water)
+   // Place lichen-darkened stones along the actual wet edge of the grid.
+   const rock=new T.DodecahedronGeometry(1,0),count=high?270:135
+   const shore=new T.InstancedMesh(rock,paint(0x859097,{map:stone,roughness:.97}),count)
+   for(let i=0;i<count;i++){
+     const z=-377+rand()*756
+     let x=-112
+     while(x<24&&land(x,z,nearest(x,z).distance)<-.48)x+=.8
+     const r=.15+rand()**2*1.5
+     tmp.position.set(x+rand()*5-2.5,-.44,z);tmp.scale.set(r*1.65,r*.51,r*1.14)
+     tmp.rotation.set(rand()*.41,rand()*pi,rand()*.45);tmp.updateMatrix();shore.setMatrixAt(i,tmp.matrix)
+   }
+   shore.receiveShadow=true;group.add(shore)
+   }
  }
- const ridges=new T.PlaneGeometry(1,1,384,18),ridgeCol=[]
- for(let j=0;j<=18;j++)for(let i=0;i<=384;i++){
-   const a=i/384*tau,h=j/18
-   const r=625+480*h+sin(a*27+h*6)*39+sin(a*63-h*8)*17
-   const y=-25+h*(alpine?460:208)*(.75+.22*sin(a*7)+.14*sin(a*18)+.065*sin(a*53)+.035*cos(a*121)+.021*sin(a*173+h*12))
-   ridges.attributes.uv.setXY(j*385+i,Math.round(tau*900/68)*a/tau,y/64+h*4)
-   ridges.attributes.position.setXYZ(j*385+i,300+r*sin(a),y,r*cos(a))
-   const c=new T.Color(alpine?(y>291+36*sin(a*41+h*18)?0xf4f9ff:y>130?0x77818a:0x455950):y>110?0x787a64:0x4c694c)
-   c.multiplyScalar(.96+.07*rand());ridgeCol.push(c.r,c.g,c.b)
- }
- ridges.setAttribute('color',new T.Float32BufferAttribute(ridgeCol,3));ridges.computeVertexNormals()
- const mountain=paint(0xffffff,{map:stone,vertexColors:true})
- mountain.customProgramCacheKey=()=> 'rosso-ridge-v2'
- mountain.onBeforeCompile=shader=>{
-   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      vec3 bedrock=texture2D(map,vMapUv).rgb;
-      diffuseColor.rgb*=.56+bedrock*vec3(1.76,2.13,2.64);
-   `)
- }
- add(ridges,mountain)
  // Foliage is rendered on crossed alpha-cutout cards with painted needles and twigs.
  function treeMap(kind){
    return canvas(384,512,(c,w,h)=>{
@@ -286,10 +382,10 @@ export function makeTrack(T,id,quality='high'){
    for(let i=0;i<(high?1950:1150)/(alpine?1:2);i++){
      const s=rand()*length,d=(rand()>.5?-1:1)*(14+rand()**2*205)
      const [x,z]=local(s,d)
-     if((x<33&&x>-33&&z>-164&&z<108)||(alpine&&x<-18))continue
+     if((x<33&&x>-33&&z>-164&&z<108)||(alpine&&(x<-14||(x<52&&z<-140)||(x<65&&z>80&&rand()<.65))))continue
      const dist=nearest(x,z).distance
      if(dist<13)continue
-     const y=land(x,z,dist)-.5,h=kind===0?10+rand()*16:7+rand()*10,w=h*(kind===1?.23:kind===0?.56:.94)
+     const y=land(x,z,dist)-.35,h=kind===0?7+rand()*10:7+rand()*10,w=h*(kind===1?.23:kind===0?.56:.94)
      const angle=rand()*pi,shade=.62+rand()*.59
      for(let k=0;k<2;k++){
        tmp.rotation.set(0,angle+k*pi/2,0);tmp.scale.set(w,h,1);tmp.position.set(x,y+h*.5,z);tmp.updateMatrix()
@@ -305,16 +401,16 @@ export function makeTrack(T,id,quality='high'){
  const verge=canvas(256,128,c=>{
    for(let i=0;i<600;i++){
      const x=rand()*256,h=8+rand()**2*105
-     c.strokeStyle='hsl('+(53+rand()*32)+',36%,'+(20+rand()*39)+'%)'
+     c.strokeStyle='hsl('+(53+rand()*32)+',30%,'+(14+rand()*27)+'%)'
      c.lineWidth=1+rand()*2;c.beginPath();c.moveTo(x,128);c.lineTo(x+rand()*32-16,128-h);c.stroke()
    }
  })
- const count=high?3700:1420
+ const count=high?2900:1230
  const blades=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:verge,alphaTest:.42,side:T.DoubleSide}),count)
  for(let i=0;i<count;i++){
    const s=rand()*length,d=(rand()>.5?1:-1)*(7.84+rand()*1.91)
-   const [x,z,r]=local(s,d),h=.07+rand()*.21
-   tmp.position.set(x,h*.5-.04,z);tmp.rotation.set(0,-r+rand()*pi,0);tmp.scale.set(rand()*.86+.36,h,1);tmp.updateMatrix()
+   const [x,z,r]=local(s,d),h=.043+rand()*.109
+   tmp.position.set(x,h*.5-.04,z);tmp.rotation.set(0,-r+rand()*pi,0);tmp.scale.set(rand()*.50+.15,h,1);tmp.updateMatrix()
    blades.setMatrixAt(i,tmp.matrix)
  }
  group.add(blades)

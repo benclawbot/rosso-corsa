@@ -5,3 +5,11 @@ track-grass.jpg — https://polyhaven.com/a/rocky_terrain_02
 https://polyhaven.com/license
 track-stone.jpg — https://polyhaven.com/a/rock_face_03
 track-meadow.jpg — https://polyhaven.com/a/grass_ground
+
+track-alps.jpg — Alps Field, Poly Haven. CC0 1.0. Upper hemisphere (90° elevation, 360° azimuth), downsampled from the tonemapped equirectangular JPG to 4096×1024. The game samples this single exposure for both sky and reflected mountain light.
+Source: https://polyhaven.com/a/alps_field
+License: https://polyhaven.com/license
+
+track-hills.jpg — Rolling Hills, Poly Haven. CC0 1.0. Upper hemisphere of tonemapped JPG, downsampled to 4096×1024.
+Source: https://polyhaven.com/a/rolling_hills
+License: https://polyhaven.com/license

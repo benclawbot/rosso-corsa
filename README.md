@@ -74,3 +74,12 @@ Rosso Corsa is an independent project, not affiliated with or endorsed by Ferrar
 - Layered asphalt with rubber and aggregate, weathered kerbs, textured vegetation and rocks, updated pit scenery, and an Alpine lake surface. See [track texture credits](dist/track-credits.txt).
 - Subtle pitch and roll follow chassis loading; high slip leaves rubber and loose surfaces raise dust on desktop.
 - **Graphics → Auto** adjusts rendering resolution during a run. **High** and **Balanced** keep fixed resolution targets. Compatibility mode carries the same physics but not the full visual effects.
+
+## Reference rebuild and driving assists
+
+[Live paddock scene](docs/views/f40-paddock.jpg) · [Colli Rossi chase](docs/views/colli-rossi-chase.jpg) · [Lago Bianco cockpit](docs/views/lago-bianco-cockpit.jpg). These are offscreen renders of the game's own 3D scene at 844×390, not phone screenshots or standalone Blender renders.
+
+- **Inspect F40** opens the live paddock. Drag to orbit without the menu over the car. The F40 mesh, dashboard, wheel and gloves are modeled for the game, not copied from the reference photo.
+- Both tracks use photographic horizons and revised daylight, road surfaces and barriers. Lago Bianco has a photographic panorama and a rebuilt lake. [Paddock materials](dist/paddock/credits.txt) · [Track and panorama credits](dist/track-credits.txt).
+- **Assisted** smooths digital steering and pedals and reduces entry speed when the next bend is too tight. It never steers for you. **Sport** eases digital inputs; **Unassisted** keeps the original input behavior. **Recover** puts the car back on the nearby circuit. A recovered timed lap is invalidated. **HUD** hides telemetry while leaving controls accessible.
+- [Reproduce the offscreen render checks](tests/visual/README.md).
