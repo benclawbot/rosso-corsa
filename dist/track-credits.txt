@@ -13,3 +13,12 @@ License: https://polyhaven.com/license
 track-hills.jpg — Rolling Hills, Poly Haven. CC0 1.0. Upper hemisphere of tonemapped JPG, downsampled to 4096×1024.
 Source: https://polyhaven.com/a/rolling_hills
 License: https://polyhaven.com/license
+
+track-forest.webp: custom transparent Cycles renders of CC0 Poly Haven vegetation, packed into an impostor atlas. Original model and diffuse/alpha texture sources:
+https://polyhaven.com/a/fir_tree_01
+https://polyhaven.com/a/tree_small_02
+https://polyhaven.com/a/jacaranda_tree
+https://polyhaven.com/a/shrub_02
+https://polyhaven.com/a/shrub_03
+https://polyhaven.com/license
+Pit masonry reuses paddock/wall-color.webp (see paddock/credits.txt).

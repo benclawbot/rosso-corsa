@@ -83,3 +83,9 @@ Rosso Corsa is an independent project, not affiliated with or endorsed by Ferrar
 - Both tracks use photographic horizons and revised daylight, road surfaces and barriers. Lago Bianco has a photographic panorama and a rebuilt lake. [Paddock materials](dist/paddock/credits.txt) · [Track and panorama credits](dist/track-credits.txt).
 - **Assisted** smooths digital steering and pedals and reduces entry speed when the next bend is too tight. It never steers for you. **Sport** eases digital inputs; **Unassisted** keeps the original input behavior. **Recover** puts the car back on the nearby circuit. A recovered timed lap is invalidated. **HUD** hides telemetry while leaving controls accessible.
 - [Reproduce the offscreen render checks](tests/visual/README.md).
+
+## Build 04: chase-view assets
+
+The F40 has real recesses behind the side intakes, transparent engine glass, and a modeled engine bay. Both tracks now use eleven Blender-baked [CC0 vegetation views](dist/track-credits.txt), clustered and seated to terrain. The finish pass adds anti-aliasing and depth-based contact shading; wheel shadows use the individual tire locations. Balanced graphics omits the more costly occlusion effect.
+
+[Colli Rossi chase capture](docs/views/build04-toscana-chase.jpg) · [Lago Bianco chase capture](docs/views/build04-alpi-chase.jpg). These come directly from the scene at 1012×468 on the offscreen phone profile. They are not Android screenshots or external renders. [Repeat the visual checks](tests/visual/README.md).

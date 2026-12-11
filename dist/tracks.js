@@ -147,7 +147,7 @@ export function makeTrack(T,id,quality='high'){
    c.strokeStyle='#414546';c.lineWidth=1.6;c.beginPath()
    for(let i=-256;i<=256;i+=16){c.moveTo(0,i);c.lineTo(256,i+256);c.moveTo(i,256);c.lineTo(i+256,0)}c.stroke()
  })
- const box=new T.BoxGeometry(1,1,1),batches=new Map(),tmp=new T.Object3D()
+ const masonry=new T.BoxGeometry(1,1,1),box=new T.BoxGeometry(1,1,1),batches=new Map(),tmp=new T.Object3D()
  function block(x,y,z,w,h,d,color,rot=0,tilt=0,g=box){
    const list=batches.get(g)||[];batches.set(g,list)
    tmp.position.set(x,y,z);tmp.scale.set(w,h,d);tmp.rotation.set(tilt,-rot,0,'YXZ');tmp.updateMatrix()
@@ -157,8 +157,8 @@ export function makeTrack(T,id,quality='high'){
    const p=sample(s)
    return [p.x+d*p.nx,p.z+d*p.nz,p.heading]
  }
- function mark(s,d,y,w,h,l,color){
-   const [x,z,r]=local(s,d);block(x,y,z,w,h,l,color,r)
+ function mark(s,d,y,w,h,l,color,g=box){
+   const [x,z,r]=local(s,d);block(x,y,z,w,h,l,color,r,0,g)
  }
  // Two extruded W-beams. Shared cross sections keep the face of the steel at
  // exactly ten metres; UVs run along each rolled edge, not across the profile.
@@ -236,8 +236,8 @@ export function makeTrack(T,id,quality='high'){
  for(let i=0;i<pts.count;i++){
    const x=pts.getX(i),z=pts.getZ(i),d=nearest(x,z).distance
    pts.setY(i,land(x,z,d));ground.attributes.uv.setXY(i,x/10,z/10)
-   const a=.8+.15*sin(.084*x+.09*z)+.07*sin(z*.47)+.06*rand()
-   col.push(a*(alpine?.97:1.18),a*(alpine?1.52:1.68),a*(alpine?1.5:1.14))
+   const a=.72+.17*sin(.064*x+.081*z+.68*cos(x*.092))+.115*sin(z*.119-x*.034)+.14*rand()
+   col.push(a*(alpine?.97:1.21),a*(alpine?1.52:1.49),a*(alpine?1.5:1.17))
  }
  ground.setAttribute('color',new T.Float32BufferAttribute(col,3));ground.computeVertexNormals()
  const meadow=photo('meadow'),stone=photo('stone')
@@ -250,7 +250,8 @@ export function makeTrack(T,id,quality='high'){
      vec3 moss=texture2D(lichen,vMapUv*2.82).rgb;
      float patchiness=texture2D(lichen,vMapUv*.19).g;
      diffuseColor.rgb=mix(diffuseColor.rgb,moss,smoothstep(.02,.23,patchiness)*.68+.15);
-     diffuseColor.rgb*=vec3(.91,1.08,.95);
+     float dried=smoothstep(.025,.24,texture2D(map,vMapUv*.247+vec2(.45,.91)).r);
+     diffuseColor.rgb*=mix(vec3(.78,1.,.95),vec3(1.36,1.12,.85),dried);
    `)
  }
  add(ground,turf)
@@ -353,49 +354,107 @@ export function makeTrack(T,id,quality='high'){
    shore.receiveShadow=true;group.add(shore)
    }
  }
- // Foliage is rendered on crossed alpha-cutout cards with painted needles and twigs.
- function treeMap(kind){
-   return canvas(384,512,(c,w,h)=>{
-     c.fillStyle='#453b2e';c.beginPath();c.moveTo(186,h);c.lineTo(192,25);c.lineTo(198,h);c.fill()
-     for(let j=0;j<218;j++){
-       const a=j*2.39,v=rand(),b=(kind===0?.87:kind===1?.79:.45)
-       const y=14+v*512*b
-       const r=(kind===0?Math.pow(v,.77):kind===1?Math.pow(sin(v*pi*.95),.62):Math.pow(sin(v*pi),.53))*(.58+.40*rand())*176
-       const dx=cos(a)*r*(.76+.24*rand()),dy=kind===0?r*.23:-r*.07
-       c.strokeStyle='#372e21';c.lineWidth=2.4;c.beginPath();c.moveTo(192,y+13);c.lineTo(192+dx,y+dy);c.stroke()
-       for(let l=0;l<78;l++){
-         const f=rand(),light=rand()*9+(sin(a)+1)*5+(1-v)*6-4*f-3*cos(a)
-         c.fillStyle='hsl('+(kind===0?141:87+18*rand())+', '+(kind===0?23:34)+'%, '+(9+light)+'%)'
-         const u=192+dx*f+(rand()-.5)*26,V=y+dy*f+(rand()-.5)*25
-         c.beginPath();c.ellipse(u,V,1+rand()*4,2+rand()*6,(rand()-.5)*2,0,tau);c.fill()
-         if(l%4===0){
-           c.fillStyle='hsla('+(kind===0?118:72)+',27%,'+(26+light)+'%,.57)'
-           c.fillRect(u-2,V-3,1.8,2.5)
-         }
-       }
-     }
-   })
+ // Eleven transparent Cycles bakes of real botanical models, packed into one
+ // material. Per-instance atlas offsets also apply during the shadow pass.
+ const forestMap=new T.TextureLoader().load(new URL('track-forest.webp',import.meta.url).href)
+ forestMap.colorSpace=T.SRGBColorSpace;forestMap.anisotropy=2
+ const tiles=[[7,7,259,746],[367,7,316,746],[751,7,326,746],[1137,7,321,503],[1572,7,404,503],[7,787,576,460],[707,787,470,460],[1407,841,239,260],[1717,841,289,260],[1407,1151,154,312],[1687,1151,117,313]]
+ const plants=[],soilShade=ground.attributes.color
+ // Match Three's exact triangle diagonal. Sampling the analytic hill function
+ // leaves cutouts hovering on slopes because the terrain grid interpolates it.
+ function soilAt(x,z){
+   const u=(x+580)*grid/1760,v=(z+880)*grid/1760,i=Math.floor(u),j=Math.floor(v)
+   const a=u-i,b=v-j,k=i+j*(grid+1),p=pts.getY(k),q=pts.getY(k+1),r=pts.getY(k+grid+1),t=pts.getY(k+grid+2)
+   return a+b<1?p*(1-a-b)+q*a+r*b:t*(a+b-1)+q*(1-b)+r*(1-a)
  }
- for(const kind of alpine?[0]:[1,2]){
-   const map=treeMap(kind),geometry=new T.PlaneGeometry(1,1),foliage=new T.MeshBasicMaterial({map,alphaTest:.46,side:T.DoubleSide})
-   const instances=[]
-   for(let i=0;i<(high?1950:1150)/(alpine?1:2);i++){
-     const s=rand()*length,d=(rand()>.5?-1:1)*(14+rand()**2*205)
-     const [x,z]=local(s,d)
-     if((x<33&&x>-33&&z>-164&&z<108)||(alpine&&(x<-14||(x<52&&z<-140)||(x<65&&z>80&&rand()<.65))))continue
-     const dist=nearest(x,z).distance
-     if(dist<13)continue
-     const y=land(x,z,dist)-.35,h=kind===0?7+rand()*10:7+rand()*10,w=h*(kind===1?.23:kind===0?.56:.94)
-     const angle=rand()*pi,shade=.62+rand()*.59
-     for(let k=0;k<2;k++){
-       tmp.rotation.set(0,angle+k*pi/2,0);tmp.scale.set(w,h,1);tmp.position.set(x,y+h*.5,z);tmp.updateMatrix()
-       instances.push([tmp.matrix.clone(),new T.Color(shade,shade,shade)])
+ function plant(x,z,h,tile,light){
+   const y=soilAt(x,z)
+   if(y<-.09)return
+   const [a,b,w,k]=tiles[tile],width=h*(w/k)*(.88+rand()*.26),mirror=rand()>.5
+   const tone=.67+rand()*.52
+   const tint=new T.Color(light*tone*(.96+rand()*.23),light*tone*(.97+rand()*.18),light*tone*(.81+rand()*.18))
+   const bounds=[(a+(mirror?w:0))/2048,1-(b+k)/1536,(mirror?-w:w)/2048,k/1536]
+   tmp.rotation.set(0,0,0);tmp.position.set(x,y+h*.469,z);tmp.scale.set(width,h,width);tmp.updateMatrix()
+   plants.push([tmp.matrix.clone(),bounds,tint])
+   if(h<3.5)return
+   // Accumulate contact darkening once on the terrain, at the tree roots.
+   const i=Math.round((x+580)*grid/1760),j=Math.round((z+880)*grid/1760),idx=i+j*(grid+1)
+   const shade=Math.max(.36,soilShade.getX(idx)*.82)
+   soilShade.setXYZ(idx,shade,Math.max(.44,soilShade.getY(idx)*.84),Math.max(.29,soilShade.getZ(idx)*.85))
+ }
+ function grove(x,z,r,count,forceFir=false){
+   for(let i=0;i<count;i++){
+     const a=rand()*tau,d=Math.sqrt(rand())*r,px=x+d*cos(a),pz=z+d*sin(a)
+     if((px>-14&&px<31&&pz>-112&&pz<67)||(alpine&&px<-17))continue
+     const clearance=nearest(px,pz).distance
+     if(clearance<14)continue
+     const conifer=forceFir||rand()<(alpine?.8:.16)
+     const tile=conifer?(rand()<.56?0:rand()<.8?1:2):(rand()<.5?3+Math.floor(rand()*2):5+Math.floor(rand()*2))
+     const h=(conifer?9+rand()*11:tile<5?4+rand()*6:8+rand()*8)*Math.min(1,.58+clearance/58)
+     plant(px,pz,h,tile,conifer?1.21:.93)
+     if(clearance>75)continue
+     // Bushy saplings, weeds and juvenile trees at the forest edge. Avoid
+     // giant empty columns beneath the crowns and leave gaps for the view.
+     for(let j=0,n=high?5:3;j<n;j++){
+       const u=px+rand()*6-3,v=pz+rand()*6-3
+       if(j===0||rand()<.31)plant(u,v,1.55+rand()*2.55,rand()>.5?5:6,.68)
+       else plant(u,v,.55+rand()*1.12,rand()>.5?7:8,.81)
      }
    }
-   const forest=new T.InstancedMesh(geometry,foliage,instances.length)
-   instances.forEach(([m,c],i)=>{forest.setMatrixAt(i,m);forest.setColorAt(i,c)})
-   forest.castShadow=true;group.add(forest)
  }
+ for(let i=0;i<(high?210:155);i++){
+   const s=rand()*length,d=(rand()>.5?1:-1)*(25+rand()**1.5*157)
+   const [x,z]=local(s,d)
+   if(alpine&&x<30&&z<-155)continue
+   grove(x,z,13+rand()*37,high?21:16)
+ }
+ if(!alpine){
+   // A hedgerow alongside the pit lane opposite the start gantry.
+   for(let i=0;i<11;i++)grove(-31-rand()*11,55-i*22,18,15)
+ }else{
+   for(let i=0;i<8;i++)grove(45+rand()*24,-109-i*24,17,12,true)
+   // Low clumps on the shoreline, keeping open water visible between them.
+   for(let i=0;i<17;i++){
+     const x=-22-rand()*8,z=80-i*22+rand()*14
+     for(let j=0;j<12;j++){
+       const px=x+rand()*8-4,pz=z+rand()*11-5
+       if(nearest(px,pz).distance>13)plant(px,pz,.7+rand()*2.55,rand()<.5?5:6,.76)
+     }
+   }
+ }
+ // Untended verge just behind the rail. Small enough to keep sight lines clear.
+ for(let i=0;i<(high?300:192);i++){
+   const s=rand()*length,side=rand()>.5?-1:1
+   for(let j=0;j<7;j++){
+     const [x,z]=local(s+rand()*12,side*(11.6+rand()*2.65))
+     if(x>0&&x<27&&z>-114&&z<65)continue
+     plant(x,z,.42+rand()**2*1.02,7+Math.floor(rand()*4),.79)
+   }
+ }
+ const treeGeo=new T.PlaneGeometry(1,1),regions=new Float32Array(plants.length*4)
+ treeGeo.setAttribute('region',new T.InstancedBufferAttribute(regions,4))
+ const leaf=new T.MeshBasicMaterial({map:forestMap,side:T.DoubleSide,alphaTest:.235})
+ const depthMat=new T.MeshDepthMaterial({map:forestMap,depthPacking:T.RGBADepthPacking,side:T.DoubleSide,alphaTest:.33})
+ for(const mat of [leaf,depthMat]){
+   mat.customProgramCacheKey=()=> 'rossocorsa-botanical-v1'
+   mat.onBeforeCompile=shader=>{
+     shader.vertexShader='attribute vec4 region;\n'+shader.vertexShader
+       .replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=region.xy+vMapUv*region.zw;')
+       .replace('#include <begin_vertex>',`
+         #include <begin_vertex>
+         vec2 eye2=cameraPosition.xz-instanceMatrix[3].xz;
+         vec2 across=vec2(eye2.y,-eye2.x)/max(.001,length(eye2));
+         transformed.xz=across*position.x;
+         if(instanceMatrix[1].y<2.5&&dot(eye2,eye2)>32400.)transformed=vec3(0.);
+       `)
+   }
+ }
+ const trees=new T.InstancedMesh(treeGeo,leaf,plants.length)
+ plants.forEach(([matrix,bounds,tint],i)=>{
+   trees.setMatrixAt(i,matrix);trees.setColorAt(i,tint);regions.set(bounds,4*i)
+ })
+ trees.castShadow=true;trees.customDepthMaterial=depthMat
+ group.add(trees)
  // Paddock: glass viewing gallery, pale fascia, shaded garages, projecting roof.
  // Tufts along the gravel seam. Single alpha-tested batch; no per-frame billboarding.
  const verge=canvas(256,128,c=>{
@@ -460,18 +519,18 @@ export function makeTrack(T,id,quality='high'){
  const accent=alpine?0x147399:0xa92d1e
  for(let i=0;i<19;i++){
    const s=i*8-53
-   mark(s,20,3.5,10,7,8.02,alpine?0xb3a697:0xc7bfb0)
+   mark(s,20,3.5,10,7,8.02,0xfdf9eb,masonry)
    mark(s,14.94,1.9,.2,3.8,7.32,0x353e42)
    mark(s,14.82,3.8,.38,.51,7.97,accent)
    mark(s,14.67,5.51,.86,2.19,7.96,0x354c5a)
    for(let j=0;j<4;j++)mark(s+j*2-3.8,14.14,5.5,.23,2.32,.1,0x8b9494)
-   mark(s,18,6.92,11,.4,8.06,0xf5f0e4)
+   mark(s,18,6.92,11,.4,8.06,0xfffcf5,masonry)
    mark(s,14.7,4.24,3.3,.24,8.05,0xcfcac1)
    mark(s-3.8,13.51,2.01,.24,4.2,.3,0xb8bcb7)
  }
  for(const side of [-1,1]){
    mark(0,side*10.84,3,.54,6,1,0x727a7c)
-   mark(0,side*10.84,1,1.12,2,1.4,0xbdbbb2)
+   mark(0,side*10.84,1,1.12,2,1.4,0xf0ebdf,masonry)
  }
  mark(0,0,6.4,22.4,2.04,.46,0x24272b)
  const plaqueCache=new Map()
@@ -500,8 +559,10 @@ export function makeTrack(T,id,quality='high'){
    }
  }
  const plain=paint(0xffffff)
+ const plaster=repeat(new T.TextureLoader().load(new URL('./paddock/wall-color.webp',import.meta.url).href))
+ const wall=paint(0xffffff,{map:plaster,roughness:.91})
  for(const [g,list] of batches){
-   const obj=new T.InstancedMesh(g,plain,list.length)
+   const obj=new T.InstancedMesh(g,g===masonry?wall:plain,list.length)
    list.forEach(([m,c],i)=>{obj.setMatrixAt(i,m);obj.setColorAt(i,c)})
    obj.castShadow=true;obj.receiveShadow=true;group.add(obj)
  }

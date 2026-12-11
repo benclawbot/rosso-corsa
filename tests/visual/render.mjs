@@ -9,19 +9,23 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {createCanvas,loadImage,ImageData}=require('@napi-rs/canvas');
-const [base,id='toscana',profile='desktop']=process.argv.slice(2);
+const [base,id='toscana',profile='desktop',suite='grid']=process.argv.slice(2);
 assert(base && ['toscana','alpi'].includes(id) && ['phone','desktop'].includes(profile));
+assert(['midlap','grid'].includes(suite));
 const coarse=profile==='phone';
-const [width,height]=coarse?[844,390]:[1366,768];
+const [clientWidth,clientHeight]=coarse?[844,390]:[1366,768];
+const ratio=Number(process.env.QA_DPR||1);
+assert(ratio===1||ratio===1.2,'QA_DPR supports 1 or 1.2');
+const width=Math.floor(clientWidth*ratio),height=Math.floor(clientHeight*ratio);
 const gl=require('node-gles-webgl2').createWebGLRenderingContext({width,height,majorVersion:3});
 const driver=gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
 console.log({driver,width,height});
-const stage={width,height,clientWidth:width,clientHeight:height,style:{},addEventListener(){},removeEventListener(){},getContext:()=>gl};
+const stage={width,height,clientWidth,clientHeight,style:{},addEventListener(){},removeEventListener(){},getContext:()=>gl};
 gl.canvas=stage;
 const map=createCanvas(188,112);
 const node={firstElementChild:{style:{}},style:{},querySelector(){return this}};
 Object.assign(globalThis,{
- devicePixelRatio:1,matchMedia:()=>({matches:coarse}),addEventListener(){},
+ devicePixelRatio:ratio,matchMedia:()=>({matches:coarse}),addEventListener(){},
  document:{createElement:()=>createCanvas(1,1),createElementNS:()=>createCanvas(1,1),
  getElementById:key=>({stage,scene:stage,map}[key]??node),querySelectorAll:()=>[],querySelector:()=>node},
  fetch:async url=>new Response(readFileSync(url)),
@@ -78,12 +82,23 @@ registerHooks({load(url,context,next){
  sim=new CarPhysics();model=makeCar(THREE);paddock=makePaddock(THREE);scene.add(model.root,paddock.group);
  selected=id;course(id);await probes.load('paddock');
  const render=renderer.render.bind(renderer);
- return {renderer,scene,camera,model,track,async show(index){
+ return {renderer,scene,camera,model,track,finishEnabled:!!finish,passes:0,async show(index,fraction){
    mode=index<0?'menu':'drive';inspection=index===-2;cameraIndex=Math.max(0,index);
    syncEnvironment();await probes.load(mode==='menu'?'paddock':id);
+   if(fraction!=null){
+     // Fixed speed, tangent and path position: camera pullback is speed dependent.
+     const point=track.sample(track.length*fraction);
+     sim.reset(point.x,point.z,point.heading);
+     simState=sim.state??sim;
+     Object.assign(simState,{speed:25,vx:point.tx*25,vz:point.tz*25,rpm:5100,gear:2});
+     fx?.reset();shadowKey='';wheelSpin=0;
+   }
    renderer.render=()=>{};
    for(let i=0;i<80;i++)visual(1/30);
-   renderer.render=render;renderer.shadowMap.needsUpdate=true;visual(1/60);
+   renderer.info.autoReset=false;renderer.info.reset();this.passes=0;
+   renderer.render=(...args)=>{this.passes++;return render(...args);};
+   renderer.shadowMap.needsUpdate=true;visual(1/60);
+   renderer.render=render;renderer.info.autoReset=true;
  }};
  }`};
 }});
@@ -91,8 +106,10 @@ try{
  const {run}=await import(game);
  const app=await run(id);await Promise.all(pending);
  console.log('textures',pending.length);
- for(const [mode,label] of [[-2,'paddock'],[0,'chase'],[1,'cockpit'],[2,'bumper'],[3,'rear34']]){
-   await app.show(mode);
+ const shots=suite==='midlap' ? [12,43,67].map(n=>[0,'chase-'+n,n/100]) :
+   [[-2,'paddock'],[0,'chase'],[1,'cockpit'],[2,'bumper'],[3,'rear34']];
+ for(const [mode,label,fraction] of shots){
+   await app.show(mode,fraction);
    const output=createCanvas(width,height),c=output.getContext('2d');
    const pix=new Uint8Array(width*height*4);
    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pix);
@@ -100,7 +117,7 @@ try{
    const data=new Uint8ClampedArray(pix.length);
    for(let i=0;i<height;i++)data.set(pix.subarray(i*width*4,(i+1)*width*4),(height-i-1)*width*4);
    c.putImageData(new ImageData(data,width,height),0,0);
-   const name=[id,profile,label].join('-');
+   const name=[id,profile,label].join('-')+(ratio===1?'':'-dpr12');
    writeFileSync(name+'.png',output.toBuffer('image/png'));
    let nearBlack=0,red=0,road=0,n=0;
    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -111,15 +128,17 @@ try{
      if(y>=Math.floor(height*.51)&&y<Math.floor(height*.60)&&
         x>=Math.floor(width*.44)&&x<Math.floor(width*.56)){road+=luma;n++;}
    }
-   const metrics={name,driver,width,height,error,triangles:app.renderer.info.render.triangles,
+   const metrics={name,fraction,ratio,finish:app.finishEnabled,passes:app.passes,driver,width,height,error,triangles:app.renderer.info.render.triangles,
      calls:app.renderer.info.render.calls,nearBlack:nearBlack/(width*height),red:red/(width*height),
      roadMean:mode<0?null:road/n};
    console.log(JSON.stringify(metrics));
    writeFileSync(name+'.json',JSON.stringify(metrics,null,2)+'\n');
    assert.equal(error,gl.NO_ERROR,name+' native rendering error');
+   if(app.finishEnabled)assert(metrics.passes>=2,name+' postprocessing unexpectedly bypassed');
    assert(metrics.triangles>30000,name+' missing geometry');
    assert(metrics.nearBlack<.40,name+' excessive crushed shadows');
    if(mode===-2)assert(metrics.red>.055,name+' no prominent red body');
-   if(mode===0)assert(metrics.roadMean>13 && metrics.roadMean<185,name+' check start straight visibility');
+   if(mode===0 && fraction==null)assert(metrics.roadMean>13 && metrics.roadMean<185,name+' check start straight visibility');
+   if(fraction!=null)assert(metrics.red>.001,name+' red bodywork not visible');
  }
 } catch(e){console.error(e.message,e.stack?.slice(0,1300));process.exitCode=1}finally{gl.destroy()}

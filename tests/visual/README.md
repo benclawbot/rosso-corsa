@@ -22,3 +22,17 @@ done
 Inspect the resulting PNG and JSON pairs for the inspection garage, chase view, cockpit, bumper and rear three-quarter camera. The smoke checks flag GL errors, gross geometry loss, missing red bodywork, severe shadow clipping and a washed-out or nearly black starting straight. The road sample covers 44–56% of the viewport width and 51–60% of its height. Thresholds are regression guards for this camera setup, not measures of photographic accuracy.
 
 Validated with Node 24.24 on Linux x64, ANGLE / SwiftShader software Vulkan, 1366×768 desktop and 844×390 coarse pointer at 1×. This is **not** a physical GPU or mobile performance test. Browser antialiasing, CSS grading, overlays, touch input, DOM layout, sound and actual device behaviour require separate testing.
+
+## Mid-lap chase framing
+
+From the isolated QA directory above:
+
+```sh
+for circuit in toscana alpi; do
+  node render.mjs "$DIST" "$circuit" phone midlap || exit 1
+done
+```
+
+The three reproducible samples per circuit are at 12%, 43% and 67% of centreline distance. The car is placed on the track tangent at a nominal 90 km/h to engage speed-dependent framing. These are static poses, not simulated cornering or a lap time test. The centre luminance sample may include scenery on turns, so the straight-line exposure check applies only to grid shots. Inspect the PNGs for missing sections of track, detached tire shadows and abrupt material changes.
+
+For the higher-density phone path, run `QA_DPR=1.2 node render.mjs "$DIST" toscana phone midlap`. This keeps the logical viewport at 844×390 and captures a 1012×468 drawing buffer. At this density the automatic quality setting selects the ambient occlusion branch where floating-point render targets are supported. JSON reports whether the finish stage was enabled and the number of scene/composite calls. Triangle and draw counts include shadow rendering. Files from this run end in `-dpr12`.

@@ -2,13 +2,14 @@
 export function makeCar(T){
  const root=new T.Group(), wheels=[], pi=Math.PI, V=T.Vector3, sides=[-1,1];
  const mat=(color,roughness=.43,metalness=0,opts={})=>new T.MeshStandardMaterial({color,roughness,metalness,side:T.DoubleSide,...opts});
- const red=new T.MeshPhysicalMaterial({color:0xc60908,roughness:.206,metalness:.08,clearcoat:1,clearcoatRoughness:.065,envMapIntensity:1.27,side:T.DoubleSide});
- const rubber=mat(0x18191b,.69), black=mat(0x09090b,.65), leather=mat(0x212328,.83), steel=mat(0xaaaeb4,.27,.66), rim=mat(0xe4e3dd,.24,.77), gold=mat(0xffbe0e,.32,.25), seat=mat(0x850a07,.88), glass=mat(0x13202a,.085,.37,{transparent:true,opacity:.57,depthWrite:false}), dark=mat(0x18232b,.14,.43), amber=mat(0xa43201,.16,.22,{emissive:0xff4b00,emissiveIntensity:.14}), brakeLights=mat(0x980109,.13,.27,{emissive:0xff0500,emissiveIntensity:.25}), lamp=mat(0xdce1e4,.13,.35,{emissive:0xffedd4,emissiveIntensity:.35});
+ const red=new T.MeshPhysicalMaterial({color:0xc71009,roughness:.264,metalness:.025,clearcoat:1,clearcoatRoughness:.083,envMapIntensity:1.1,side:T.DoubleSide});
+ const rubber=mat(0x18191b,.69), black=mat(0x09090b,.65), leather=mat(0x212328,.83), steel=mat(0xaaaeb4,.27,.66), rim=mat(0xe4e3dd,.24,.77), gold=mat(0xffbe0e,.32,.25), seat=mat(0x850a07,.88), glass=mat(0x152735,.071,.18,{transparent:true,opacity:.5,depthWrite:false}), dark=mat(0x18232b,.14,.43), amber=mat(0xa43201,.16,.22,{emissive:0xff4b00,emissiveIntensity:.045}), brakeLights=mat(0x980109,.13,.27,{emissive:0xff0500,emissiveIntensity:.25}), lamp=mat(0xdce1e4,.13,.35,{emissive:0xffedd4,emissiveIntensity:.35});
  const add=(g,m,x=0,y=0,z=0,p=root)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);p.add(o);return o};
  const box=(m,x,y,z,w,h,d,p)=>add(new T.BoxGeometry(w,h,d),m,x,y,z,p);
  // Rolled corners retain straight panel centres and cast a continuous edge highlight.
  function rolled(m,x,y,z,w,h,d,r,p=root){
-   const g=new T.BoxGeometry(w,h,d,6,6,6),a=g.attributes.position,n=g.attributes.normal;
+   const slices=w+h+d>.55?6:3;
+   const g=new T.BoxGeometry(w,h,d,slices,slices,slices),a=g.attributes.position,n=g.attributes.normal;
    const limits=[w,h,d].map(k=>k/2-r);
    for(let i=0;i<a.count;i++){
      const v=new V().fromBufferAttribute(a,i);
@@ -20,12 +21,12 @@ export function makeCar(T){
    return add(g,m,x,y,z,p)
  }
  const disk=(m,x,y,z,r,d,p=root,n=32)=>{let o=add(new T.CylinderGeometry(r,r,d,n),m,x,y,z,p);o.rotation.x=pi/2;return o};
- const ring=(m,x,y,z,r,t,p=root,n=40)=>add(new T.TorusGeometry(r,t,6,n),m,x,y,z,p);
- const seg=(m,a,b,r,p=root)=>{let v=new V(...a),w=new V(...b),o=add(new T.CylinderGeometry(r,r,v.distanceTo(w),8),m,...v.clone().lerp(w,.5).toArray(),p);o.quaternion.setFromUnitVectors(new V(0,1,0),w.sub(v).normalize());return o};
+ const ring=(m,x,y,z,r,t,p=root,n=40)=>add(new T.TorusGeometry(r,t,t<.004?4:6,n),m,x,y,z,p);
+ const seg=(m,a,b,r,p=root)=>{let v=new V(...a),w=new V(...b),o=add(new T.CylinderGeometry(r,r,v.distanceTo(w),r<.012?5:8,1,r<.012),m,...v.clone().lerp(w,.5).toArray(),p);o.quaternion.setFromUnitVectors(new V(0,1,0),w.sub(v).normalize());return o};
  function line(m,pts,r=.004,p=root){pts.slice(1).forEach((v,i)=>seg(m,pts[i],v,r,p))}
- function sheet(m,rows,p=root){
+ function sheet(m,rows,p=root,skip=null){
    let g=new T.BufferGeometry(), n=rows[0].length, idx=[], uv=[];
-   for(let j=0;j<rows.length;j++)for(let i=0;i<n;i++){let k=j*n+i;uv.push(i/(n-1),j/(rows.length-1));if(i*j)idx.push(k-n-1,k-n,k,k-n-1,k,k-1)}
+   for(let j=0;j<rows.length;j++)for(let i=0;i<n;i++){let k=j*n+i;uv.push(i/(n-1),j/(rows.length-1));if(i*j&&!skip?.(i,j,n))idx.push(k-n-1,k-n,k,k-n-1,k,k-1)}
    g.setAttribute('position',new T.Float32BufferAttribute(rows.flat(2),3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return add(g,m,0,0,0,p)
  }
  const quad=(m,a,b,c,d)=>sheet(m,[[a,b],[d,c]]);
@@ -41,11 +42,16 @@ export function makeCar(T){
    for(let j=-1;j<29;j++)for(let i=-1;i<194;i++){
      const x=i*8+(j&1)*4,y=j*7;
      c.fillStyle='#71757a';c.fillRect(x-2,y+3,4,.87);
-     c.fillStyle='#030405';c.beginPath();
+     // Three diagonal braces and the hot muffler visible through the holes.
+     const d=Math.abs(x-768);
+     const brace=Math.abs(d-292-y*.83),muffler=Math.max(0,1-((y-174)/41)**2);
+     let value=d<447?(brace<17?38+Math.max(0,1-brace/17)*80:8+muffler*(58+27*Math.cos(d*.023))):5;
+     value=Math.round(value*Math.min(1,Math.max(0,(447-d)/56))+.5);c.fillStyle='rgb('+value+','+value+','+(value+2)+')';c.beginPath();
      for(let k=0;k<6;k++)c.lineTo(x+3.91*Math.sin(k*pi/3),y+3.91*Math.cos(k*pi/3));
      c.closePath();c.fill();
    }
  },black);
+ if(mesh.map){mesh.metalness=.41;mesh.roughness=.42;mesh.bumpMap=mesh.map;mesh.bumpScale=.0009}
  // Seeded micrograin breaks the uniform specular on the wheel, gloves and fascia.
  if(typeof document!=='undefined'){
    const grain=(m,freq,amount)=>{
@@ -76,7 +82,7 @@ export function makeCar(T){
  const cuts=stations.map(s=>s[0]);for(const a of sides)for(const b of sides)cuts.push(1.225*a+.3691*b);
  for(let k of sides)for(let i=0;i<=32;i++)cuts.push(k*1.225+.369*Math.cos(i*pi/32));
  for(let i=1;i<stations.length;i++)for(let k=1;k<5;k++)cuts.push(stations[i-1][0]+(stations[i][0]-stations[i-1][0])*k*.2);
- cuts.sort((a,b)=>a-b);
+ cuts.push(-.84,.838,.61,1.891,1.629,1.993);cuts.sort((a,b)=>a-b);
  const shell=[], arches=[], mould=[];
  for(let z of cuts){
    const [,w,h,f]=profile(z), dz=Math.abs(Math.abs(z)-1.225), arch=dz<.369001?.342+Math.sqrt(Math.max(0,.369**2-dz**2)):z>1.58?.167:.122;
@@ -87,7 +93,65 @@ export function makeCar(T){
      [w,crown-.052,z],[w-.001,lower+.52*(crown-.052-lower),z],[w-.004,lower,z],[w-.008,arch,z]];
    shell.push([...row.slice(1).reverse().map(([x,y,z])=>[-x,y,z]),...row]);arches.push([w-.008,arch,z]);if(arch<.435&&z<2.082)mould.push([w,.411+.025*Math.min(1,Math.max(-1,z/1.17)),z])
  }
- sheet(red,shell.reverse());
+ // Open the actual body shell for both side ducts, the tail extractor slots and the engine service aperture.
+ // Each new panel uses the same boundary vertices as the hull to prevent silhouette leaks.
+ const regions=[[-.84,.838],[1.629,1.993]];
+ sheet(red,shell,root,(i,j,n)=>{
+   const mid=(cuts[j-1]+cuts[j])*.5;
+   return (regions.some(([a,b])=>mid>a&&mid<b)&&(i<=3||i>=n-3))||
+     (mid>.61&&mid<1.891&&i>13&&i<=19)
+ });
+ const ductInterior=mat(0x310604,.45,.1);
+ function insetPanel(s,region,openings){
+   const [a,b]=regions[region],rows=shell.filter(row=>row[0][2]>=a&&row[0][2]<=b);
+   const outer=rows.map(row=>[row[3][2],row[3][1]]).concat(rows.slice().reverse().map(row=>[row[0][2],row[0][1]]));
+   const as2=arr=>arr.map(([z,y])=>new T.Vector2(z,y));
+   const holes=openings.map(({path})=>as2(path));
+   const faces=T.ShapeUtils.triangulateShape(as2(outer),holes);
+   const points=outer.concat(...openings.map(o=>o.path));
+   const vertex=([z,y],depth=0)=>{
+     const [,w,,h]=profile(z),fraction=Math.max(0,Math.min(1,(y-(region?.167:.122))/(h-.052-(region?.167:.122))));
+     return [s*(w-.008*(1-fraction)**1.4-depth),y,z]
+   };
+   // Subdivide the triangulation longitudinally so the door follows the flared rear fender.
+   const positions=[],normals=[],uv=[];
+   for(const f of faces){
+     let poly=f.map(i=>points[i]);
+     function emit(p){
+       for(let k=2;k<p.length;k++)for(const v of (s>0?[p[0],p[k],p[k-1]]:[p[0],p[k-1],p[k]])){
+         const [z,y]=v,x=vertex(v),next=vertex([z+.001,y]);
+         const normal=new V(s,-.017,-s*(next[0]-x[0])*1000).normalize();
+         positions.push(...x);normals.push(...normal.toArray());uv.push(z,y);
+       }
+     }
+     for(let split=a+.052;split<b&&poly.length;split+=.052){
+       const L=[],R=[];
+       for(let k=0;k<poly.length;k++){
+         const v=poly[k],w=poly[(k+1)%poly.length];
+         if(v[0]<=split)L.push(v);
+         if(v[0]>=split)R.push(v);
+         if((v[0]-split)*(w[0]-split)<0){const edge=[split,v[1]+(w[1]-v[1])*(split-v[0])/(w[0]-v[0])];L.push(edge);R.push(edge)}
+       }
+       emit(L);poly=R;
+     }
+     emit(poly)
+   }
+   const panelGeo=new T.BufferGeometry();
+   for(const [name,arr,size] of [['position',positions,3],['normal',normals,3],['uv',uv,2]])panelGeo.setAttribute(name,new T.Float32BufferAttribute(arr,size));
+   add(panelGeo,red);
+   for(const {path,depth,reverse} of openings){
+     const edgeLoop=path.concat([path[0]]),zs=path.map(v=>v[0]),lo=Math.min(...zs),hi=Math.max(...zs);
+     const cavity=edgeLoop.map(v=>{
+       const t=(v[0]-lo)/(hi-lo),d=depth*(reverse?1-t:t);
+       return [vertex(v),vertex(v,.003),vertex(v,.011+.78*d),vertex(v,.016+d)]
+     });
+     sheet(ductInterior,cavity);
+     line(red,cavity.map(q=>q[0]),.003);
+     const bg=new T.BufferGeometry(),coords=[];
+     for(const tri of T.ShapeUtils.triangulateShape(as2(path),[]))for(const index of tri)coords.push(...cavity[index][3]);
+     bg.setAttribute('position',new T.Float32BufferAttribute(coords,3));bg.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(coords.length*2/3),2));bg.computeVertexNormals();add(bg,black)
+   }
+ }
  box(black,0,.189,-.231,1.32,.095,3.53);
  for(const s of sides){
    const mirror=([x,y,z])=>[s*x,y,z];
@@ -100,17 +164,14 @@ export function makeCar(T){
      for(let j of sides){let z=axle*1.225+j*.369;sheet(red,[[[s*profile(z)[1],.135,z],[s*profile(z)[1],.344,z]],[ [s*(profile(z+j*.04)[1]-.008),.135,z+j*.04],[s*profile(z+j*.04)[1],.346,z+j*.04] ]])}
    }
    box(red,s*.881,.151,0,.117,.095,1.705);box(black,s*.88,.109,0,.125,.017,1.715);
-   // Upper NACA intake, broad lower side inlet, door shut lines.
-   const panel=(m,pts)=>{
-     const rows=pts.map(([z,y,h])=>[[s*(profile(z)[1]+.002),y,z],[s*(profile(z)[1]+.002),h,z]]);
-     sheet(m,rows);
-     for(let k of [0,1])line(red,rows.map(pair=>pair[k]),.0037);
-     const [a,b]=rows[rows.length-1];quad(red,a,b,[b[0]+s*.008,b[1],b[2]+.008],[a[0]+s*.008,a[1],a[2]+.008])
-   };
-   panel(black,[[-.07,.226,.234],[.25,.214,.277],[.53,.195,.354],[.694,.195,.355],[.718,.226,.315]]);
-   panel(black,[[.01,.552,.56],[.32,.51,.606],[.49,.48,.658],[.55,.501,.63]]);
-   panel(black,[[-.829,.421,.568],[-.747,.42,.617],[-.615,.419,.552],[-.58,.428,.506]]);
-   for(let i=0;i<4;i++){let z=1.656+i*.077;panel(black,[[z,.465,.477],[z+.026,.459,.693],[z+.058,.672,.697]])}
+   insetPanel(s,0,[
+     {path:[[-.819,.433],[-.807,.584],[-.774,.611],[-.72,.63],[-.65,.626],[-.60,.598],[-.69,.438],[-.754,.21],[-.812,.203]],depth:.131,reverse:true},
+     {path:[[.098,.54],[.245,.548],[.421,.57],[.531,.625],[.554,.622],[.575,.596],[.572,.482],[.544,.462],[.47,.493],[.268,.518]],depth:.109},
+     {path:[[.173,.222],[.338,.248],[.494,.311],[.615,.373],[.652,.367],[.666,.33],[.66,.211],[.633,.192],[.357,.206]],depth:.149}
+   ]);
+   insetPanel(s,1,Array.from({length:4},(_,i)=>{const z=1.65+i*.076;
+     return {path:[[z,.469],[z+.006,.461],[z+.033,.461],[z+.054,.693],[z+.047,.701],[z+.022,.7]],depth:.053}
+   }));
    const outline=[[-.57,.654],[-.65,.401],[-.565,.198],[.717,.198],[.692,.701]];
    const seam=[];
    for(let i=1;i<outline.length;i++)for(let j=0;j<10;j++){
@@ -152,13 +213,47 @@ export function makeCar(T){
  line(black,span.map(u=>wind(.014,u)),.018);line(black,[wind(.018,.18),wind(.08,-.71)],.009);
  sheet(red,[[-.127,1.086],[-.056,1.111],[.078,1.119],[.416,1.121],[.533,1.102]].map(([z,y])=>span.map(u=>[u*.62,y+.029*(1-u*u),z-(z<0?.073:0)*(1-u*u)])));
  const deck=(f,u)=>[(.611+.07*f)*u,1.102-.297*f+.034*(1-u*u),.533+1.408*f];
- sheet(dark,[0,.5,1].map(f=>span.map(u=>deck(f,u))));for(const s of sides)line(red,[deck(0,s),deck(.6,s),deck(1,s)],.013);
- for(let i=1;i<=11;i++){
-   let f=i/12;
-   sheet(black,[f-.025,f+.008].map(t=>span.map(u=>{let [x,y,z]=deck(t,u*.905);return [x,y+.005,z]})));
-   sheet(dark,[0,1].map(step=>span.map(u=>{let [x,y,z]=deck(f+.008,u*.905);return [x,y+.005+step*.009,z-step*.013]})))
+ // Twin plenum V8, braced engine bay, ribbed intercoolers and heat shielding.
+ // Built into the opened rear deck; visible through the clear panels and the ventilation slots.
+ const crinkle=mat(0x901e12,.52,.22),aluminium=mat(0x868480,.37,.61);
+ box(black,0,.55,1.25,1.24,.136,1.35);
+ box(black,0,.816,.586,1.23,.496,.065);
+ box(rubber,0,.678,1.856,1.21,.188,.071);
+ box(aluminium,0,.677,1.439,.248,.148,.595);
+ for(let i=0;i<9;i++)box(steel,0,.749,1.325+i*.052,.246,.014,.012);
+ const pathTube=(m,pts,r)=>add(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(v=>new V(...v))),14,r,8,false),m);
+ for(const side of sides){
+   const x=side*.19;
+   box(black,side*.553,.727,1.237,.029,.338,1.255);
+   rolled(crinkle,x,.792,1.04,.189,.127,.646,.038);
+   for(let k=0;k<5;k++)box(aluminium,x+(k-2)*.029,.854,1.036,.009,.011,.498);
+   for(let k=0;k<4;k++){
+     const z=.839+k*.119;seg(aluminium,[x,.78,z],[side*.063,.731,z],.039);
+     disk(steel,side*.266,.849,z,.012,.017,root,8).rotation.x=0
+   }
+   const cooler=box(aluminium,side*.416,.818,1.09,.225,.087,.582);cooler.rotation.x=.15;
+   for(let k=0;k<23;k++)box(rubber,side*.416,.904-k*.00355,.835+k*.023,.198,.009,.012).rotation.x=.15;
+   pathTube(steel,[[x,.799,1.309],[x,.794,1.412],[side*.279,.79,1.504],[side*.412,.785,1.485],[side*.421,.778,1.36]],.043);
+   pathTube(rubber,[[side*.397,.868,.807],[side*.381,.887,.713],[side*.253,.884,.706],[x,.817,.801]],.041);
+   for(const dx of [.174,.413])ring(black,side*dx,.786,1.402,.044,.006);
+   seg(aluminium,[side*.495,.958,.705],[side*.033,.741,1.798],.014);
+   seg(black,[side*.479,.789,1.789],[side*.025,.758,1.705],.013)
  }
-
+ const hatch=mat(0x536470,.059,.12,{transparent:true,opacity:.32,depthWrite:false,envMapIntensity:1.25});
+ hatch.forceSinglePass=true;
+ // Leave true openings under the trailing lip of each lifted glass louvre.
+ for(let i=0;i<11;i++){
+   const f=i/11;
+   const lip=(t,u,rise)=>{const p=deck(t,u);p[1]+=rise;return p};
+   sheet(hatch,[[.081,.016],[.071,.015],[.023,.002],[0,0]].map(([d,h])=>span.map(u=>lip(f+d,u*.878,h))));
+   sheet(dark,[0,.004].map(step=>span.map(u=>lip(f+.081,u*.878,.016-step))));
+   sheet(black,[.076,.081].map(d=>span.map(u=>lip(f+d,u*.878,-.009))));
+ }
+ for(const s of sides){
+   sheet(hatch,[0,.5,1].map(f=>[deck(f,s*.878),deck(f,s)]));
+   line(rubber,[deck(0,s*.883),deck(1,s*.883)],.007);
+   line(red,[deck(0,s),deck(.6,s),deck(1,s)],.013)
+ }
  // Leaned-in endplates blend into the shoulder, supporting a full-width aerofoil.
  for(const side of sides){
    const ribs=[
@@ -238,20 +333,35 @@ export function makeCar(T){
    bore.rotation.x=pi/2;
    disk(black,x,.264,2.149,radius-.006,.008);ring(rim,x,.264,2.218,radius-.003,.003);
  }
+ // Fine shoulder sipes on the embedded tread map. The geometric main channels
+ // remain legible at chase distance without thousands of extra tread blocks.
+ const tread=mat(0x1a1b1d,.77,.01);
+ if(typeof document!=='undefined'){
+   const treadMap=paint(1024,256,c=>{
+     c.fillStyle='#c6c6c6';c.fillRect(0,0,1024,256);c.lineWidth=2.9;c.strokeStyle='#151515';
+     for(let i=-1;i<=64;i++)for(let s of sides){
+       c.beginPath();c.moveTo(i*16,128+s*13);c.lineTo(i*16+8,128+s*60);c.lineTo(i*16+10,128+s*90);c.stroke()
+     }
+   },rubber).map;
+   if(treadMap){treadMap.colorSpace=T.NoColorSpace;tread.bumpMap=treadMap;tread.bumpScale=.002;tread.roughnessMap=treadMap}
+ }
  // Widened rear tyres with a stepped shoulder and deep-dish five-spoke centres.
  for(let front of [true,false])for(let s of sides){
    const steer=new T.Group(),spin=new T.Group(),wheel=new T.Group();
    const r=front?.322:.343,w=front?.239:.348;
    steer.position.set(s*(front?.809:.802),r,front?-1.225:1.225);root.add(steer);steer.add(spin);spin.add(wheel);wheel.rotation.y=s*pi/2;
    wheels.push({steer,spin,front});
-   const outline=[[.213,-w/2],[r-.039,-w/2],[r-.009,-w/2+.012],[r,-w/2+.031],[r,w/2-.031],[r-.009,w/2-.012],[r-.036,w/2],[.22,w/2],[.213,w/2-.012],[.213,-w/2]];
+   const outline=[[.213,-w/2],[r-.039,-w/2],[r-.009,-w/2+.012],[r,-w/2+.031],[r,w/2-.031],[r-.006,w/2-.016],[r-.016,w/2-.007],[r-.028,w/2-.001],[r-.051,w/2+.004],[.254,w/2+.003],[.224,w/2],[.213,w/2-.012],[.213,-w/2]];
    for(const u of [.26,.09,-.09,-.26])outline.splice(4,0,[r,w*u-.006],[r-.005,w*u-.003],[r-.005,w*u+.003],[r,w*u+.006]);
-   let tyre=add(new T.LatheGeometry(outline.map(a=>new T.Vector2(...a)),48),rubber,0,0,0,wheel);tyre.rotation.x=pi/2;
+   let tyre=add(new T.LatheGeometry(outline.map(a=>new T.Vector2(...a)),52),tread,0,0,0,wheel);tyre.rotation.x=pi/2;
    let face=w/2-.008;
-   for(let radius of [.246,r-.049])ring(rubber,0,0,face+.007,radius,.0028,wheel);
+   // Rotor stays on the wheel; the fixed caliper belongs to the steering knuckle.
+   const caliper=box(crinkle,s*(face-.063),.004,front?.132:-.132,.05,.158,.062,steer);
+   caliper.rotation.x=front?.11:-.11;
+   for(let radius of [.246,r-.049])ring(rubber,0,0,face+.012,radius,.0017,wheel);
    disk(black,0,0,face-.117,.219,.04,wheel);
    disk(steel,0,0,face-.082,.168,.022,wheel);
-   for(let i=0;i<20;i++)disk(black,.142*Math.cos(i*pi/10),.142*Math.sin(i*pi/10),face-.069,.006,.003,wheel,6);
+   for(let i=0;i<20;i++)disk(black,.142*Math.cos(i*pi/10),.142*Math.sin(i*pi/10),face-.069,.005,.003,wheel,6);
    ring(rim,0,0,face,.208,.012,wheel);ring(steel,0,0,face-.019,.209,.009,wheel);
    let barrel=add(new T.CylinderGeometry(.213,.213,.101,40,1,true),rim,0,0,face-.052,wheel);barrel.rotation.x=pi/2;
    for(let i=0;i<5;i++){

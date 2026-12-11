@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
-import {makeCar} from './car.js';
-import {makeTrack,tracks} from './tracks.js';
+import {makeCar} from './car.js?v=4';
+import {makeTrack,tracks} from './tracks.js?v=4';
 import {CarPhysics} from './physics.js';
 import {RaceAudio} from './audio.js';
 import {CanvasRaceView} from './compat.js';
@@ -8,6 +8,7 @@ import {makeLightProbes} from './lighting.js';
 import {makeMotionFX} from './motion-fx.js';
 import {makePaddock} from './paddock.js';
 import {DriverAssist} from './driver-assist.js';
+import {makeFinish} from './finish.js';
 
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -21,7 +22,8 @@ const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(57,1,.07,2800);
 const look=new THREE.Vector3(),want=new THREE.Vector3(),eye=new THREE.Vector3();
 const shadowCenter=new THREE.Vector3(), forward=new THREE.Vector3();
-let renderer,fallback,sim,audio,model,simState,track,shadowLight,shading,sky,environment,fx,probes,paddock,hemiLight,fillLight;
+const wheelContact=[];const tyreCenter=new THREE.Vector3();
+let renderer,fallback,sim,audio,model,simState,track,shadowLight,shading,sky,environment,fx,probes,paddock,hemiLight,fillLight,finish;
 let setName='',inspection=false,photoAngle=0,photoDrag=null;
 let selected=tracks[0].id, mode='menu', muted=false, cameraIndex=0, oldHeading=0;
 let lastFrame=0, accumulator=0, visualClock=0, mapTime=0, hudTime=0, vShake=0, wheelSpin=0;
@@ -94,7 +96,8 @@ function setupRenderer(){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  probes=makeLightProbes(THREE,renderer);
  applyGpuMode('auto');
- renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.AgXToneMapping;renderer.toneMappingExposure=1.14;
+ if(renderer.extensions.has('EXT_color_buffer_float'))finish=makeFinish(THREE,renderer);
  hemiLight=new THREE.HemisphereLight(0xd8e8ff,0x9f8e7c,1.33);scene.add(hemiLight);
  fillLight=new THREE.DirectionalLight(0xe2eeff,.63);fillLight.position.set(.2,3,7);scene.add(fillLight);
  shadowLight=new THREE.DirectionalLight(0xffe3b9,3.15);shadowLight.castShadow=true;
@@ -104,12 +107,16 @@ function setupRenderer(){
  scene.add(shadowLight,shadowLight.target);sky=skyObject(1600);scene.add(sky);fx=makeMotionFX(THREE,scene,coarse);
  const softShadow=new THREE.ShaderMaterial({
   transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
-  uniforms:{opacity:{value:.37}},
+  uniforms:{opacity:{value:.18}},
   vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:'varying vec2 vUv;uniform float opacity;void main(){vec2 c=(vUv-.5)*2.;float v=max(0.,1.-dot(c,c));gl_FragColor=vec4(.024,.020,.016,pow(v,1.6)*opacity);}'
  });
- const ground=new THREE.Mesh(new THREE.PlaneGeometry(2.9,5.4),softShadow);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(2.66,4.85),softShadow);
  ground.rotation.x=-Math.PI/2;scene.add(ground);shading=ground;
+ const rubberContact=softShadow.clone();rubberContact.uniforms.opacity.value=.72;
+ const patch=new THREE.PlaneGeometry(.66,.91);
+ for(let i=0;i<4;i++){const mark=new THREE.Mesh(patch,rubberContact);mark.rotation.x=-Math.PI/2;wheelContact.push(mark);scene.add(mark);}
+
  addEventListener('resize',resize);resize();
 }
 function applyGpuMode(opt){
@@ -331,6 +338,13 @@ function visual(dt){
  model.setDials?.(s.rpm,Math.abs(s.speed*3.6));
  root.updateMatrixWorld(true);
  shading.position.set(root.position.x,y+.016,root.position.z);shading.rotation.set(-Math.PI/2,0,root.rotation.y);
+ for(let i=0;i<wheelContact.length;i++){
+  const patch=wheelContact[i],wheel=model.wheels?.[i]?.steer;if(!wheel){patch.visible=false;continue;}
+  wheel.getWorldPosition(tyreCenter);
+  const h=garage?0:track.heightAt(tyreCenter.x,tyreCenter.z)||0;
+  patch.position.set(tyreCenter.x,h+.022,tyreCenter.z);patch.rotation.set(-Math.PI/2,0,root.rotation.y+wheel.rotation.y);
+ }
+
  if(mode!=='drive'&&mode!=='paused'){
   const spec=paddock.camera,axis=new THREE.Vector3(0,1,0);
   want.fromArray(spec.position).applyAxisAngle(axis,photoAngle);
@@ -363,7 +377,8 @@ function visual(dt){
  camera.lookAt(look);camera.rotateZ(roll*(cameraIndex===1?.47:.15));sky.position.copy(camera.position);
  const key=shadowKeyLow(root.position.x,root.position.z);
  if(shadowKey!==key||Math.abs(angle(s.heading,oldHeading))>.07){shadowKey=key;oldHeading=s.heading;shadowCenter.set(Math.round(root.position.x/2)*2,y,Math.round(root.position.z/2)*2);shadowLight.target.position.copy(shadowCenter);shadowLight.position.copy(shadowCenter).add(sunOffset);renderer.shadowMap.needsUpdate=true;}
- paintGhost();renderer.render(scene,camera);
+ paintGhost();
+ if(finish)finish.render(scene,camera,gpuMode!=='balanced'&&(!coarse||renderRatio>=1.05));else renderer.render(scene,camera);
 }
 function animate(now){
  requestAnimationFrame(animate);
