@@ -43,8 +43,13 @@ buttons.throttle.onpointerup(ev(2,448));buttons.brake.onpointerdown(ev(3,448));s
 key('KeyE');key('Escape');assert.equal(app.mode,'paused');key('Escape',true);assert.equal(app.mode,'paused');
 key('Escape');assert.equal(app.mode,'drive');assert(!app.controls(dt).shiftUp);assert(!app.controls(dt).brake);
 key('KeyW');key('KeyR',false,true);assert.equal(app.sim.speed,0);assert.equal(app.controls(dt).throttle,0);
-await el('tilt').onclick();events.deviceorientation({beta:0,gamma:0});events.deviceorientation({beta:-20,gamma:0});step(25);
-assert(app.sim.steer>.4);events.change();assert.equal(app.controls(dt).steer,0);
+await el('tilt').onclick();events.deviceorientation({beta:null,gamma:null});
+assert.equal(el('tilt').textContent,'Checking…');assert.equal(app.controls(dt).steer,0);
+buttons.left.onpointerdown(ev(1,48));assert.equal(app.controls(dt).steer,-1);buttons.left.onpointerup(ev(1,48));
+events.deviceorientation({beta:0,gamma:0});assert.equal(el('tilt').textContent,'Tilt ready');events.deviceorientation({beta:-20,gamma:0});step(25);
+assert(app.sim.steer>.4);assert.equal(el('tilt').textContent,'Tilt on');
+buttons.left.onpointerdown(ev(1,48));assert.equal(app.controls(dt).steer,-1);
+buttons.left.onpointerup(ev(1,48));assert(app.controls(dt).steer>.4);events.change();assert.equal(app.controls(dt).steer,0);
 screen.orientation.angle=90;events.change();events.deviceorientation({beta:0,gamma:0});events.deviceorientation({beta:20,gamma:0});step(25);
 assert(app.sim.steer>.4);events.deviceorientation({beta:-20,gamma:0});step(35);assert(app.sim.steer<-.4);
 await el('tilt').onclick();

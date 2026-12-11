@@ -48,3 +48,7 @@ Run `node tests/visual/cockpit-smoke.mjs` from the project root to exercise the 
 The native renderer also accepts a `cockpit` suite. For example, `QA_DPR=1.2 node render.mjs "$DIST" costa phone cockpit` captures a left-lock, centered and right-lock view at 43% lap to inspect the driver's sleeves and grip.
 
 The `scenic` suite captures one selected landmark approach per circuit. Set `QA_FRACTION` to a value from 0 up to (but not including) 1 to inspect another point.
+
+## Moving chase camera
+
+From the repository root, run `node tests/visual/chase-smoke.mjs --fps=30,60,120` and `node tests/visual/chase-motion.mjs`. These project the complete game car in moving, turning and camera-switch cases. To render a matched exterior comparison in the optional native fixture, run `node render.mjs "$DIST" ardennes wide tracking`. This uses a 1940×690 aspect profile and advances the actual scene into the same sample at 58 and 240 km/h. It does not report physical device frame rate or sensor permission.

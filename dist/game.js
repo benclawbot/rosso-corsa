@@ -2,13 +2,15 @@ import * as THREE from './vendor/three.module.min.js';
 import {makeCar} from './car.js?v=6';
 import {makeTrack,tracks} from './tracks.js?v=6';
 import {CarPhysics} from './physics.js?v=5';
-import {TiltWheel,TouchPedals} from './driving-input.js?v=6';
+import {TouchPedals} from './driving-input.js?v=6';
+import {TiltSession} from './tilt-session.js?v=7';
 import {resolveGuardrails} from './guardrails.js?v=5';
 import {RaceAudio} from './audio.js?v=6';
 import {CanvasRaceView} from './compat.js?v=6';
 import {makeLightProbes} from './lighting.js?v=6';
 import {makeMotionFX} from './motion-fx.js';
 import {CockpitCamera} from './cockpit-camera.js?v=6';
+import {ChaseCamera,chaseAimY} from './chase-camera.js?v=7';
 import {makePaddock} from './paddock.js?v=5';
 import {DriverAssist} from './driver-assist.js?v=6';
 import {makeFinish} from './finish.js?v=5';
@@ -22,14 +24,14 @@ const angle=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const clockstr=n=>Number.isFinite(n)?Math.floor(n/60)+':'+(n%60).toFixed(3).padStart(6,'0'):'—';
 const coarse=matchMedia('(pointer:coarse)').matches;
 const quality=coarse?'medium':'high';
-const keys=new Set(),touch=new TouchPedals(),tilt=new TiltWheel(),driver=new DriverAssist();
+const keys=new Set(),touch=new TouchPedals(),tilt=new TiltSession(),driver=new DriverAssist();
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(57,1,.07,2800);
 const look=new THREE.Vector3(),want=new THREE.Vector3(),eye=new THREE.Vector3();
 const shadowCenter=new THREE.Vector3(), forward=new THREE.Vector3();
 const wheelContact=[];const tyreCenter=new THREE.Vector3();
 const levelGround={pitch:0,roll:0};
-const driverView=new CockpitCamera();
+const driverView=new CockpitCamera(), chaseView=new ChaseCamera();
 const groundPose=new THREE.Quaternion(),gradeAngles=new THREE.Euler(0,0,0,'YXZ');
 const planeTilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
 const lightRight=new THREE.Vector3(), lightUp=new THREE.Vector3(), yAxis=new THREE.Vector3(0,1,0);
@@ -42,7 +44,6 @@ let lastFrame=0, accumulator=0, visualClock=0, mapTime=0, hudTime=0, vShake=0, w
 let lastS=0,crossed=false,progress=0,lapStart=0,raceTime=0,invalid=false,lastLap=NaN,best=NaN,ghostRecord=[],ghostBest=[],ghostCursor=0,ghost=null,lastGhost=-1;
 let gpuMode='auto',renderRatio=1,frameEma=0,qualityStamp=0,lightRevision=0;
 let assist='easy',automatic=true,cornerAssist=false,lapMessage='',contactUntil=0,shiftUp=false,shiftDown=false,surface='asphalt';
-let tiltOn=false;
 const cameraNames=['Chase','Cockpit','Bumper','Rear ¾'];
 const cfg={
   toscana:{sun:[-.48,.71,.52],tint:0xffedda,sky:[.11,.25,.49],haze:[.76,.76,.67],fog:0xc0c1b5,density:.00053,env:.44,light:2.67,skyGain:.54},
@@ -212,7 +213,7 @@ function placeRaceEye(x,z,heading){
  const y=track.heightAt(x,z)||0;eye.set(x-Math.sin(heading)*5.9,y+2.22,z+Math.cos(heading)*5.9);
 }
 function reset(){
- fx?.reset();driver.reset();driverView.reset();
+ fx?.reset();driver.reset();driverView.reset();chaseView.reset();
  const start=track.sample?.(track.length-19)??track.spawn;
  sim.reset(start.x,start.z,start.heading??track.spawn?.heading??0);simState=sim.state??sim;lastS=track.nearest(start.x,start.z).s;
  crossed=false;progress=0;lapStart=raceTime;invalid=false;lastGhost=-1;ghostRecord=[];ghostCursor=0;
@@ -225,7 +226,7 @@ function recover(){
  if(mode!=='drive')return;
  const n=track.nearest(simState.x,simState.z),q=track.sample(n.s-7);
  sim.reset(q.x,q.z,q.heading);simState=sim.state??sim;lastS=q.s;
- fx?.reset();driver.reset();driverView.reset();shiftUp=shiftDown=false;clearControls();surface='asphalt';
+ fx?.reset();driver.reset();driverView.reset();chaseView.reset();shiftUp=shiftDown=false;clearControls();surface='asphalt';
  if(crossed){invalid=true;progress=0;setMsg('Back on track · next lap will count');}
  else setMsg('Back on track · cross the start line');
  placeRaceEye(q.x,q.z,q.heading);
@@ -264,15 +265,15 @@ function pause(){
  if(mode!=='drive')return;mode='paused';driver.reset();$('setup').hidden=false;$('hud').hidden=true;$('touch').hidden=true;$('drive-extra').hidden=true;$('pause').hidden=true;clearControls();syncRaceButton();$('drive').focus({preventScroll:true});
 }
 function clearControls(){
- keys.clear();touch.clear();tilt.reset();shiftUp=shiftDown=false;
+ keys.clear();touch.clear();tilt.reset(mode==='drive');shiftUp=shiftDown=false;
 }
 function controls(dt){
  const left=keys.has('ArrowLeft')||keys.has('KeyA'),right=keys.has('ArrowRight')||keys.has('KeyD');
- const wheel=tiltOn?tilt.sample(dt):0;
+ const wheel=tilt.sample(dt);
  const steer=left||right?Number(right)-Number(left):touch.steering?touch.steer:wheel;
  const brake=Number(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space')||touch.brake);
  const throttle=brake?0:Number(keys.has('ArrowUp')||keys.has('KeyW')||touch.throttle);
- const digitalSteer=left||right||(touch.steering?touch.digital:!tiltOn);
+ const digitalSteer=left||right||(touch.steering?touch.digital:!tilt.active);
  return {steer,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
 }
 function frameInput(){
@@ -288,17 +289,7 @@ function frameInput(){
  window.addEventListener('blur',()=>{clearControls();if(mode==='drive')pause();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='drive')pause();});
  touch.bind(document.querySelectorAll('[data-input]'));
- if(coarse&&typeof DeviceOrientationEvent!=='undefined'){
-  const b=$('tilt');b.hidden=false;
-  b.onclick=async()=>{try{
-   if(!tiltOn&&typeof DeviceOrientationEvent.requestPermission==='function'&&await DeviceOrientationEvent.requestPermission()!=='granted')return;
-   tiltOn=!tiltOn;tilt.reset();b.textContent=tiltOn?'Tilt on':'Tilt off';b.setAttribute('aria-pressed',String(tiltOn));
-  }catch{tiltOn=false;}};
-  addEventListener('deviceorientation',e=>{
-   if(tiltOn&&mode==='drive')tilt.measure(e.beta,e.gamma,screen.orientation?.angle??window.orientation??0);
-  });
-  screen.orientation?.addEventListener('change',()=>tilt.reset());
- }
+ if(coarse||matchMedia('(any-pointer:coarse)').matches)tilt.bind($('tilt'),$('tilt-status'));
  $('recover').onclick=recover;$('hud-toggle').onclick=toggleHud;$('pause').onclick=pause;$('view').onclick=changeCamera;$('up').onclick=()=>{shiftUp=true};$('down').onclick=()=>{shiftDown=true};
  $('sound').onclick=()=>{muted=!muted;syncSound();rememberSettings();if(!muted)audio.start?.()?.catch(()=>{});};
  $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await $('stage').requestFullscreen?.();if(coarse)try{await screen.orientation?.lock?.('landscape')}catch{}}}catch{}};
@@ -436,6 +427,8 @@ function visual(dt){
   patch.quaternion.copy(groundPose).multiply(wheel.quaternion).multiply(planeTilt);
  }
 
+ const trailing=!garage&&(cameraIndex===0||cameraIndex===3)?chaseView.update(cameraIndex,s.heading,s.speed,camera.aspect,dt):null;
+ if(!trailing&&chaseView.view!==null)chaseView.reset();
  if(mode!=='drive'&&mode!=='paused'){
   const spec=paddock.camera,axis=new THREE.Vector3(0,1,0);
   want.fromArray(spec.position).applyAxisAngle(axis,photoAngle);
@@ -449,13 +442,16 @@ function visual(dt){
   const offset=inspection?0:camera.aspect<1?.02:-.97;
   look.fromArray(spec.target);look.x+=offset;if(inspection)look.z*=Math.max(0,Math.cos(photoAngle))**4;
   eye.lerp(want,1-Math.exp(-dt*6.6));
- }else if(cameraIndex===0){
-  want.copy(root.position).addScaledVector(forward,-5.9-Math.min(1.6,s.speed*.045));want.y+=2.22+Math.min(.45,s.speed*.012);
-  eye.lerp(want,1-Math.exp(-dt*8));look.copy(root.position).addScaledVector(forward,8.8);look.y+=.55;
- }else if(cameraIndex===3){
-  want.copy(root.position).addScaledVector(forward,-5.6-Math.min(1.1,s.speed*.035));
-  want.x-=Math.cos(s.heading)*2.15;want.z-=Math.sin(s.heading)*2.15;want.y+=1.50;
-  eye.lerp(want,1-Math.exp(-dt*7));look.copy(root.position).addScaledVector(forward,5.6);look.y+=.50;
+ }else if(trailing){
+  const sy=Math.sin(trailing.yaw),cy=Math.cos(trailing.yaw);
+  const ox=-sy*trailing.back+cy*trailing.side,oz=cy*trailing.back+sy*trailing.side;
+  const along=ox*forward.x+oz*forward.z,across=ox*Math.cos(s.heading)+oz*Math.sin(s.heading);
+  eye.set(root.position.x+ox,root.position.y+trailing.height+along*Math.tan(grade.pitch)+across*Math.tan(grade.roll),root.position.z+oz);
+  eye.y=Math.max(eye.y,(track.heightAt(eye.x,eye.z)||0)+1.12);
+  look.copy(root.position).addScaledVector(forward,trailing.lead);
+  const dx=look.x-eye.x,dz=look.z-eye.z,aimDistance=Math.hypot(dx,dz);
+  const depth=((root.position.x-eye.x)*dx+(root.position.z-eye.z)*dz)/Math.max(.001,aimDistance);
+  look.y=chaseAimY(eye.y,root.position.y+.57,depth,aimDistance,trailing.fov,trailing.centreY);
  }else if(cameraIndex===1){
   eye.set(-.36,1.03,-.09).applyMatrix4(root.matrixWorld);
   look.copy(eye).addScaledVector(forward,25);look.y=eye.y+25*Math.tan(driverView.gazePitch)-.71;
@@ -465,8 +461,8 @@ function visual(dt){
  }
  const cockpitFov=clamp(2*Math.atan(Math.tan(48*Math.PI/180)/Math.max(camera.aspect,1))*180/Math.PI,49,65);
  // The cockpit uses a fixed lens: the dash shouldn't zoom during gear changes.
- const targetFov=garage?(inspection?inspectionFov():camera.aspect<1?32:21):cockpit?cockpitFov:56+Math.min(9,s.speed*.106);
- if(Math.abs(camera.fov-targetFov)>.04){camera.fov=lerp(camera.fov,targetFov,Math.min(1,dt*4));camera.updateProjectionMatrix();}
+ const targetFov=garage?(inspection?inspectionFov():camera.aspect<1?32:21):cockpit?cockpitFov:trailing?trailing.fov:56+Math.min(9,s.speed*.106);
+ if(trailing?.cut||Math.abs(camera.fov-targetFov)>.04){camera.fov=trailing?.cut?targetFov:lerp(camera.fov,targetFov,Math.min(1,dt*4));camera.updateProjectionMatrix();}
  camera.position.copy(eye);if(mode==='drive'){
   vShake=lerp(vShake,(surface==='asphalt'?.01:.06)*Math.min(1,s.speed*.11)+(s.impact||0)*.15,Math.min(1,dt*11));
   if(!cockpit)camera.position.y+=Math.sin(visualClock*38)*vShake;

@@ -120,3 +120,13 @@ Actual game captures: [F40 inspection](docs/views/build05-f40-paddock.jpg) · [A
 Direct game captures: [Colli Rossi](docs/views/build06-colli-rossi.jpg) · [Lago Bianco](docs/views/build06-lago-bianco.jpg) · [Porto Azzurro](docs/views/build06-porto-azzurro.jpg) · [Forêt de Spa](docs/views/build06-foret-de-spa.jpg) · [Cockpit at full lock](docs/views/build06-cockpit.jpg).
 
 Validated with 105 automated tests, a scripted full lap on each course, cockpit checks at 30/60/120 Hz and 38 native WebGL views at phone and desktop sizes. Physical phone performance was not measured. Both new routes and all capture directions are described in [the QA notes](tests/visual/README.md).
+
+## Build 07: chase framing and tilt diagnostics
+
+The Chase and Rear ¾ cameras now move with the car’s position and smooth only the relative heading. The old world-space spring made the camera trail farther behind at speed. Speed-dependent lens widening is now subtle, with compensation for ultrawide phone viewports. The cockpit, bumper, handling and track layout are unchanged.
+
+Visual references: [Gran Turismo 7’s official chase screenshot](https://www.gran-turismo.com/images/c/i1fcZCVGbX9ITuB.jpg) and [Feral Interactive’s GRID Autosport Android listing](https://play.google.com/store/apps/details?id=com.feralinteractive.gridas). The screenshots informed framing; none of their assets are included in Rosso Corsa.
+
+[Build 06 vs Build 07, actual game renderer](docs/views/build07-chase-comparison.jpg): before on the left; 58 km/h on top, 240 km/h below. Same simulated position on Forêt de Spa and the same 1940 × 690 drawable viewport. Straight-line projection tests measured about **16%** width at 58 km/h and **15.4%** at 240 km/h, versus **9.6%** and **4.3%** before. The slower earlier actual Android screenshot was about 8–9% wide on a corner, not the same controlled test.
+
+On phones, Tilt now distinguishes calibration, permission denial and unavailable motion data. Touch steering still works when sensors are blocked. GrapheneOS can restrict [Sensors permission](https://grapheneos.org/features#sensors-permission-toggle) per app. In Brave, check the site’s Motion sensors permission if shown and keep Shields enabled. A browser restriction cannot be changed by the game. Physical GrapheneOS/Brave testing remains unverified.

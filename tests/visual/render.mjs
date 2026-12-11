@@ -10,10 +10,10 @@ import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {createCanvas,loadImage,ImageData}=require('@napi-rs/canvas');
 const [base,id='toscana',profile='desktop',suite='grid']=process.argv.slice(2);
-assert(base && ['toscana','alpi','costa','ardennes'].includes(id) && ['phone','desktop'].includes(profile));
-assert(['midlap','grid','cockpit','scenic'].includes(suite));
-const coarse=profile==='phone';
-const [clientWidth,clientHeight]=coarse?[844,390]:[1366,768];
+assert(base && ['toscana','alpi','costa','ardennes'].includes(id) && ['phone','desktop','wide'].includes(profile));
+assert(['midlap','grid','cockpit','scenic','tracking'].includes(suite));
+const coarse=profile!=='desktop';
+const [clientWidth,clientHeight]=profile==='wide'?[1940,690]:coarse?[844,390]:[1366,768];
 const ratio=Number(process.env.QA_DPR||1);
 assert(ratio===1||ratio===1.2,'QA_DPR supports 1 or 1.2');
 const width=Math.floor(clientWidth*ratio),height=Math.floor(clientHeight*ratio);
@@ -90,7 +90,7 @@ registerHooks({load(url,context,next){
  sim=new CarPhysics();model=makeCar(THREE);paddock=makePaddock(THREE);scene.add(model.root,paddock.group);
  selected=id;course(id);await probes.load('paddock');
  const render=renderer.render.bind(renderer);
- return {renderer,scene,camera,model,track,finishEnabled:!!finish,passes:0,async show(index,fraction,steer=0){
+ return {renderer,scene,camera,model,track,finishEnabled:!!finish,passes:0,async show(index,fraction,steer=0,movingKmh){
    mode=index<0?'menu':'drive';inspection=index===-2;cameraIndex=Math.max(0,index);
    syncEnvironment();await probes.load(mode==='menu'?'paddock':id);
    if(fraction!=null){
@@ -102,7 +102,13 @@ registerHooks({load(url,context,next){
      fx?.reset();shadowKey='';wheelSpin=0;
    }
    renderer.render=()=>{};
-   for(let i=0;i<80;i++)visual(1/30);
+   function trackingPose(until){
+     if(movingKmh===undefined)return;
+     const v=movingKmh/3.6,s=track.sample(track.length*fraction-until*v);
+     Object.assign(simState,{x:s.x,z:s.z,heading:s.heading,speed:v,vx:s.tx*v,vz:s.tz*v,rpm:4200,gear:3});
+   }
+   for(let i=0;i<80;i++){trackingPose((80-i)/30);visual(1/30);}
+   trackingPose(0);
    renderer.info.autoReset=false;renderer.info.reset();this.passes=0;
    renderer.render=(...args)=>{this.passes++;return render(...args);};
    renderer.shadowMap.needsUpdate=true;visual(1/60);
@@ -116,11 +122,11 @@ try{
  console.log('textures',pending.length);
  const scenicFraction=Number(process.env.QA_FRACTION??({toscana:.13796,alpi:.26871,costa:.26835,ardennes:.5960}[id]));
  assert(suite!=='scenic'||scenicFraction>=0&&scenicFraction<1,'Scenic fraction must be in [0,1)');
- const shots=suite==='scenic' ? [[0,'scenic',scenicFraction]] : suite==='midlap' ? [12,43,67].map(n=>[0,'chase-'+n,n/100]) :
+ const shots=suite==='tracking' ? [58,240].flatMap(k=>[[0,'chase-'+k+'kmh',.43,0,k],[3,'rear34-'+k+'kmh',.43,0,k]]) : suite==='scenic' ? [[0,'scenic',scenicFraction]] : suite==='midlap' ? [12,43,67].map(n=>[0,'chase-'+n,n/100]) :
    suite==='cockpit'?[-1,0,1].map((s,i)=>[1,'cockpit-'+['left-lock','center','right-lock'][i],.43,s]):
    [[-2,'paddock'],[0,'chase'],[1,'cockpit'],[2,'bumper'],[3,'rear34']];
- for(const [mode,label,fraction,steer] of shots){
-   await app.show(mode,fraction,steer);
+ for(const [mode,label,fraction,steer,movingKmh] of shots){
+   await app.show(mode,fraction,steer,movingKmh);
    const output=createCanvas(width,height),c=output.getContext('2d');
    const pix=new Uint8Array(width*height*4);
    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pix);
@@ -139,7 +145,7 @@ try{
      if(y>=Math.floor(height*.51)&&y<Math.floor(height*.60)&&
         x>=Math.floor(width*.44)&&x<Math.floor(width*.56)){road+=luma;n++;}
    }
-   const metrics={name,fraction,ratio,finish:app.finishEnabled,passes:app.passes,driver,width,height,error,triangles:app.renderer.info.render.triangles,
+   const metrics={name,fraction,kmh:movingKmh,ratio,finish:app.finishEnabled,passes:app.passes,driver,width,height,error,triangles:app.renderer.info.render.triangles,
      calls:app.renderer.info.render.calls,nearBlack:nearBlack/(width*height),red:red/(width*height),
      roadMean:mode<0?null:road/n};
    console.log(JSON.stringify(metrics));
