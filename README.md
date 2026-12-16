@@ -17,7 +17,7 @@ Take an F40-inspired, twin-turbo V8 through four original circuits. Cross the li
 
 All four layouts are fictional. Forêt de Spa is not a recreation of Spa-Francorchamps. For a first run, try **Colli Rossi → Assisted → Automatic**. Assisted enables ABS and traction control. Sport keeps traction control but removes ABS. Unassisted switches off both.
 
-Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to a nearby point on the circuit. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them.
+Select **Start time attack**. Running too far beyond the kerbs invalidates the current lap. Recover returns you to a nearby point on the circuit. Best times and ghost samples stay in this browser, separately for each circuit, driver-aid setting and transmission. Clearing site data removes them. If the browser cannot save a new best, a session-only warning appears. A damaged ghost is ignored without dropping the lap time.
 
 ## Controls
 
@@ -26,7 +26,7 @@ Select **Start time attack**. Running too far beyond the kerbs invalidates the c
 | Steer | A / D or ← / → | Left / right buttons or Tilt |
 | Accelerate | W or ↑ | Gas |
 | Brake | S, ↓ or Space | Brake |
-| Reverse at low speed | Hold X | Use Recover if stuck |
+| Reverse at low speed | Hold X | From rest, release both pedals, then hold Brake again for 0.6 s until it says REVERSE |
 | Downshift / upshift in manual | Q / E | − / + |
 | Cycle chase, cockpit, bumper and rear three-quarter views | C | Camera |
 | Recover to the nearby circuit | R | Recover |

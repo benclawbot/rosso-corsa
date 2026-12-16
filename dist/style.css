@@ -127,3 +127,8 @@ body:not(.running):not(.inspection) .grade{background:linear-gradient(90deg,#0e0
  .extra{flex-wrap:wrap;max-width:calc(100vw - 200px - env(safe-area-inset-left) - env(safe-area-inset-right))}
  .extra button{padding:0 6px}
 }
+.touch .pedal small{display:block;min-height:1.2em;margin-top:4px;font:750 9px/1.2 system-ui;letter-spacing:.025em;pointer-events:none}
+#save-warning{display:none}
+.minimal-hud #hud:not([hidden]) + #save-warning:not([hidden]){display:block;position:absolute;top:calc(54px + env(safe-area-inset-top));left:12px;padding:6px 9px;color:#fff2d8;background:#191711dd;font-size:12px;pointer-events:none}
+.touch .pedal .in-reverse span{display:none}
+.touch .pedal .in-reverse small{font-size:11px;margin:0;color:white}

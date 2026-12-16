@@ -103,3 +103,29 @@ test('Tilt filtering has the same response at 30, 60 and 120 Hz',()=>{
   });
   assert.ok(Math.max(...values)-Math.min(...values)<1e-12);
 });
+
+test('Reverse needs a fresh low-speed hold and releases on throttle conflict, cancel or lost capture',()=>{
+  const {state,brake,throttle,left}=pads();
+  const hold=(speed=0,dt=.61)=>state.sampleReverse(dt,speed,false);
+  left.onpointerdown(event(1,48));
+  brake.onpointerdown(event(2,424));
+  assert.equal(hold(6),false);
+  assert.equal(hold(0),false);
+  brake.onpointerup(event(2,424));
+  for(const release of ['onpointercancel','onlostpointercapture','onpointerup']){
+    brake.onpointerdown(event(2,424));
+    assert.equal(hold(0,.5),false);
+    assert.equal(hold(0,.11),true);
+    assert.equal(hold(4),true);
+    assert.equal(state.steer,-1);
+    brake[release](event(2,424));
+    assert.equal(hold(),false);
+  }
+  brake.onpointerdown(event(2,424));assert(hold());
+  throttle.onpointerdown(event(3,512));
+  assert(!hold());assert.equal(state.throttle,0);
+  throttle.onpointerup(event(3,512));assert(!hold());
+  brake.onpointermove(event(2,512));brake.onpointermove(event(2,424));
+  assert(!hold());
+  state.clear();assert(!hold());
+});

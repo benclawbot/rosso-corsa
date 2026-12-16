@@ -2,7 +2,8 @@ import * as THREE from './vendor/three.module.min.js';
 import {makeCar} from './car.js?v=6';
 import {makeTrack,tracks} from './tracks.js?v=6';
 import {CarPhysics} from './physics.js?v=9';
-import {TouchPedals} from './driving-input.js?v=9';
+import {TouchPedals} from './driving-input.js?v=10';
+import {clockstr,loadLap,saveLap,maxGhostSamples} from './lap-record.js';
 import {TiltSession} from './tilt-session.js?v=9';
 import {resolveGuardrails} from './guardrails.js?v=5';
 import {RaceAudio} from './audio.js?v=6';
@@ -21,7 +22,6 @@ const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const angle=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
-const clockstr=n=>Number.isFinite(n)?Math.floor(n/60)+':'+(n%60).toFixed(3).padStart(6,'0'):'—';
 const coarse=matchMedia('(pointer:coarse)').matches;
 const quality=coarse?'medium':'high';
 const keys=new Set(),touch=new TouchPedals(),tilt=new TiltSession(),driver=new DriverAssist();
@@ -208,7 +208,7 @@ function toggleInspection(){
  $('photo-help').hidden=!inspection;photoAngle=0;
 }
 function saveKey(){return lapStorageKey(selected,assist,automatic,cornerAssist)}
-function loadBest(){best=NaN;ghostBest=[];try{const a=JSON.parse(localStorage.getItem(saveKey()));if(Number.isFinite(a?.time)&&a.time>0){best=a.time;ghostBest=Array.isArray(a.record)?a.record:[]}}catch{}}
+function loadBest(){({time:best,record:ghostBest}=loadLap(saveKey()));}
 function placeRaceEye(x,z,heading){
  const y=track.heightAt(x,z)||0;eye.set(x-Math.sin(heading)*5.9,y+2.22,z+Math.cos(heading)*5.9);
 }
@@ -220,6 +220,7 @@ function reset(){
  lastLap=NaN;oldHeading=simState.heading;wheelSpin=0;surface='asphalt';placeRaceEye(start.x,start.z,simState.heading);look.set(start.x,(track.heightAt(start.x,start.z)||0)+.55,start.z);
  if(ghost)ghost.visible=false;
  if(mode==='menu'&&paddock)eye.fromArray(paddock.camera.position);
+ $('save-warning').hidden=true;
  setMsg('Cross the line to start a timed lap.');contactUntil=0;
 }
 function recover(){
@@ -274,11 +275,15 @@ function controls(dt){
  const left=keys.has('ArrowLeft')||keys.has('KeyA'),right=keys.has('ArrowRight')||keys.has('KeyD');
  const wheel=tilt.sample(dt);
  const steer=left||right?Number(right)-Number(left):touch.steering?touch.steer:wheel;
- const brake=Number(keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space')||touch.brake);
- const throttle=brake?0:Number(keys.has('ArrowUp')||keys.has('KeyW')||touch.throttle);
+ const footBrake=keys.has('ArrowDown')||keys.has('KeyS')||keys.has('Space');
+ const gas=keys.has('ArrowUp')||keys.has('KeyW')||touch.throttle;
+ const backing=touch.sampleReverse(dt,simState.speed,footBrake||gas);
+ const brake=Number(footBrake||(touch.brake&&!backing));
+ const reverse=!brake&&(backing||keys.has('KeyX'));
+ const throttle=brake||reverse?0:Number(gas);
  const digitalSteer=left||right||(touch.steering?touch.digital:!tilt.active);
  const padSlide=!left&&!right&&touch.steering&&!touch.digital;
- return {steer,steering,padSlide,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse:keys.has('KeyX')};
+ return {steer,steering,padSlide,throttle,brake,shiftUp,shiftDown,automatic,cornerAssist,ABS:assist==='easy',TC:assist!=='sim',digitalSteer,digitalPedals:true,reverse};
 }
 function frameInput(){
  window.addEventListener('keydown',e=>{
@@ -320,8 +325,10 @@ function crossedLine(n,ds){
  if(progress<l*.86){if(invalid){lapStart=raceTime;progress=0;invalid=false;ghostCursor=0;ghostRecord=[];lastGhost=-1;setMsg('Clean lap started');}return;}
  lastLap=raceTime-lapStart;
  if(!invalid&&lastLap>10&&(!Number.isFinite(best)||lastLap<best)){
-  best=lastLap;ghostBest=ghostRecord;try{localStorage.setItem(saveKey(),JSON.stringify({time:best,record:ghostBest}))}catch{}
-  setMsg('New personal best');
+  best=lastLap;ghostBest=ghostRecord;
+  const saved=saveLap(saveKey(),best,ghostBest);
+  setMsg(saved?'New personal best':'Personal best · not saved (session only)');
+  $('save-warning').hidden=saved;
  }else setMsg(invalid?'Lap invalid · off track':'Lap complete');
  lapStart=raceTime;progress=0;invalid=false;ghostCursor=0;ghostRecord=[];lastGhost=-1;
 }
@@ -346,7 +353,7 @@ function dynamics(dt){
  if(crossed&&Math.abs(short)<20)progress=Math.max(0,progress+short);
  if(lastS>L*.85&&n.s<L*.15&&short>0)crossedLine(n,short);
  lastS=n.s;
- if(crossed){const t=raceTime-lapStart;if(t-lastGhost>.18&&ghostRecord.length<3800){lastGhost=t;ghostRecord.push([+t.toFixed(2),+simState.x.toFixed(2),+simState.z.toFixed(2),+simState.heading.toFixed(3)])}}
+ if(crossed){const t=raceTime-lapStart;if(t-lastGhost>.18&&ghostRecord.length<maxGhostSamples){lastGhost=t;ghostRecord.push([+t.toFixed(2),+simState.x.toFixed(2),+simState.z.toFixed(2),+simState.heading.toFixed(3)])}}
 }
 function makeGhost(){
  if(ghost)return;

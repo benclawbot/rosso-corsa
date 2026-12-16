@@ -25,7 +25,13 @@ registerHooks({load(url,context,next){
  assert(bootstrap,'Update fixture if the renderer boundary changes');
  return {format:'module',shortCircuit:true,source:source+`
   sim=new CarPhysics();fallback={};audio={};choose(selected);frameInput();
-  export {controls,dynamics,drive,mode,sim,track,choose,lastLap,crossed,invalid,progress,best,automatic,assist,simState};
+  export function verifyFinish(time){
+    crossed=true;invalid=false;progress=track.length;lapStart=0;raceTime=time;
+    best=NaN;lastLap=NaN;
+    updateHud();
+    crossedLine(null,1);
+  }
+  export {updateHud,loadBest,controls,dynamics,drive,mode,sim,track,choose,lastLap,crossed,invalid,progress,best,automatic,assist,simState};
  `};
 }});
 const app=await import(game);
@@ -40,6 +46,15 @@ el('assists').value='easy';el('assists').onchange();
 assert(!el('steering').disabled);assert.equal(el('steering').value,'balanced');
 submit();assert.equal(app.mode,'drive');assert.equal(app.controls(dt).cornerAssist,false);
 buttons.throttle.onpointerdown(ev(2,512));step(360);assert(app.sim.speed>15);assert(app.crossed);
+buttons.throttle.onpointerup(ev(2,512));
+buttons.brake.onpointerdown(ev(3,448));step(440);
+assert(!app.sim.reversing&&app.sim.speed<.8&&!app.invalid);
+buttons.brake.onpointerup(ev(3,448));
+buttons.brake.onpointerdown(ev(3,448));step(65);assert(!app.sim.reversing);
+step(75);assert(app.sim.reversing&&app.sim.speed>1&&!app.invalid&&app.crossed);
+buttons.brake.onpointerup(ev(3,448));step(1);assert(!app.sim.reversing);
+buttons.throttle.onpointerdown(ev(2,512));step(130);
+console.log('Touch reverse from rest during a clean lap PASS');
 buttons.left.onpointerdown(ev(1,48));step(20);assert(app.sim.steer<0);
 buttons.left.onpointermove(ev(1,97));step(30);assert(app.sim.steer>0);assert(app.sim.throttle>.75);
 buttons.left.onlostpointercapture(ev(1,97));buttons.throttle.onpointermove(ev(2,448));step(12);
@@ -104,3 +119,16 @@ const laps=Object.keys(memory).filter(k=>k.includes('/lap/'));
 assert.equal(laps.length,4);
 for(const k of laps){const lap=JSON.parse(memory[k]);assert(lap.time>100&&lap.record.length>300)}
 console.log('In-memory lap / ghost save checks passed',laps);
+
+
+// Check the real timing HUD and the storage failure path using fixture-only time.
+el('rpm').firstElementChild={style:{}};
+localStorage.setItem=()=>{throw new DOMException('Full','QuotaExceededError')};
+app.verifyFinish(59.9996);
+assert.equal(el('timer').textContent,'1:00.000');
+assert.match(el('message').textContent,/not saved/);
+assert.equal(el('save-warning').hidden,false);
+app.loadBest();app.updateHud();
+assert.equal(el('last').textContent,'1:00.000');
+assert.equal(el('best').textContent,'1:00.000');
+console.log('Timer, last and best round through the minute; unsaved best retained PASS');

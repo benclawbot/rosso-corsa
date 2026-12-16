@@ -53,11 +53,43 @@ export class TouchPedals{
   clear(){
     this.pointers.clear();
     this.steer=this.throttle=this.brake=0;
+    this.gasHeld=false;
+    this.resetReverse();
     this.steering=false;this.digital=true;
     for(const b of Object.values(this.buttons))b.classList.remove('hit');
   }
+  resetReverse(){
+    this.holdTime=0;
+    this.reverseBlocked=false;
+    this.reversing=false;
+    this.reverseHint('HOLD · R');
+  }
+  reverseHint(label){
+    if(this.hint&&this.hint.textContent!==label){
+      this.hint.textContent=label;
+      this.buttons.brake.classList.toggle('in-reverse',this.reversing);
+    }
+  }
+  // Only a fresh press near rest can back up. Normal braking from speed
+  // stays braking even if the driver holds the pedal all the way to zero.
+  sampleReverse(dt,speed,blocked){
+    if(!this.brake)return false;
+    if(blocked||this.gasHeld||(!this.reversing&&speed>=.8)){
+      this.reverseBlocked=true;
+      this.reversing=false;
+    }
+    if(this.reverseBlocked){
+      this.reverseHint(speed<.8?'REPRESS':'');
+      return false;
+    }
+    this.holdTime+=dt;
+    this.reversing=this.holdTime>=.6;
+    this.reverseHint(this.reversing?'REVERSE':'HOLD…');
+    return this.reversing;
+  }
   bind(buttons){
     for(const b of buttons)this.buttons[b.dataset.input]=b;
+    this.hint=this.buttons.brake?.querySelector?.('small');
     for(const b of buttons){
       const id=b.dataset.input, left=id==='left'||id==='right';
       const sign=id==='left'||id==='brake'?-1:1;
@@ -114,6 +146,12 @@ export class TouchPedals{
         b=Math.max(b,-p.value);t=Math.max(t,p.value);
       }
     }
+    if(!b){
+      this.resetReverse();
+      // Sliding out and back in isn't a new press.
+      for(const p of this.pointers.values())if(p.button===this.buttons.brake)this.reverseBlocked=true;
+    }
+    this.gasHeld=t>0;
     this.steer=r-l;this.brake=b;this.throttle=b?0:t;
     this.buttons.left.classList.toggle('hit',l>0);
     this.buttons.right.classList.toggle('hit',r>0);
